@@ -38,7 +38,9 @@ label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
 .hint{font-size:14px;color:var(--mute);margin:6px 0 0}
 .err{color:var(--red);font-size:14px;min-height:1em;margin:6px 0 0}
 nav{position:fixed;inset:auto 0 0 0;background:var(--paper);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;max-width:180px;border:0;border-radius:0;background:none;min-height:58px;color:var(--mute);font-size:15px}
+nav button{flex:1;max-width:160px;border:0;border-radius:0;background:none;min-height:58px;color:var(--mute);font-size:15px;padding:8px 4px}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}.tabs button{flex:1;min-width:0;font-size:15px;padding:8px 6px}
+.tabs button[aria-selected=true]{background:var(--green);color:var(--green-ink);border-color:var(--green)}
 nav button[aria-current=true]{color:var(--green);box-shadow:inset 0 3px 0 var(--green)}
 .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .it:first-of-type{border-top:0}
@@ -64,10 +66,10 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 </style>
 </head>
 <body>
-<header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><button id="senha" class="lnk" style="color:inherit" hidden>Trocar senha</button><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
+<header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
 <main id="app"><div class="card">Carregando…</div></main>
 <nav id="nav" hidden>
-  <button data-tab="lista">Lista</button><button data-tab="compra">Compra</button><button data-tab="historico">Histórico</button><button data-tab="usuarios">Usuários</button>
+  <button data-tab="lista">Lista</button><button data-tab="compra">Compra</button><button data-tab="historico">Histórico</button><button data-tab="usuarios">Usuários</button><button data-tab="conta">Conta</button>
 </nav>
 <div id="modal"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -91,40 +93,68 @@ function localGet(k){ try { return localStorage.getItem('lc_'+k); } catch { retu
 function localSet(k,v){ try { localStorage.setItem('lc_'+k, v); } catch {} }
 
 // ---------- Login ----------
+const MSG_AUTH = m => m.includes('Invalid') ? 'E-mail ou senha incorretos.' : m.includes('confirm') ? 'Seu acesso ainda não foi confirmado. Avise o administrador.' : m.includes('registered') ? 'Este e-mail já tem acesso. Use a aba Entrar ou Esqueci a senha.' : m.includes('Database error') ? 'Este e-mail não está autorizado. Peça a um administrador para incluí-lo.' : m.includes('different') ? 'A nova senha precisa ser diferente da atual.' : m.includes('rate') || m.includes('seconds') ? 'Aguarde um minuto antes de tentar de novo.' : m;
+const urlApp = () => location.href.split('#')[0].split('?')[0];
+const campoSenha = (id, rotulo, auto) => `<label for="${id}">${rotulo}</label><div style="display:flex;gap:8px"><input id="${id}" type="password" autocomplete="${auto}" minlength="6" required><button type="button" class="lnk" data-ver="${id}" aria-label="Mostrar senha">Ver</button></div>`;
+function ligarVer(){ app.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => { const i = $('#'+b.dataset.ver); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'Ver' : 'Ocultar'; }); }
+let modoLogin = 'entrar';
 function telaLogin(msg){
-  $('#nav').hidden = true; $('#sair').hidden = true; $('#senha').hidden = true; $('#who').textContent = '';
-  app.innerHTML = `<div class="card"><h2>Entrar</h2>
-    <form id="fl"><label for="em">E-mail</label><input id="em" type="email" autocomplete="email" required>
-    <label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" minlength="6" required>
-    <p class="err" id="le">${esc(msg||'')}</p>
-    <div class="grid2"><button class="pri" type="submit">Entrar</button><button type="button" id="cad">Criar acesso</button></div>
-    <p class="hint">Primeira vez? Digite seu e-mail autorizado, escolha uma senha (mínimo 6 caracteres) e toque em <b>Criar acesso</b>.</p>
-    <button type="button" class="lnk" id="esq">Esqueci a senha</button></form></div>`;
-  const em = $('#em'), pw = $('#pw'), le = $('#le');
-  $('#fl').onsubmit = async ev => { ev.preventDefault(); le.textContent='';
-    const { error } = await sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value });
-    if (error) le.textContent = error.message.includes('Invalid') ? 'E-mail ou senha incorretos.' : error.message.includes('confirm') ? 'Confirme seu e-mail pelo link que enviamos antes de entrar.' : error.message;
-  };
-  $('#cad').onclick = async () => { le.textContent='';
-    if (!em.checkValidity() || pw.value.length < 6) { le.textContent = 'Informe e-mail e senha com pelo menos 6 caracteres.'; return; }
-    const { data, error } = await sb.auth.signUp({ email: em.value.trim(), password: pw.value, options:{ emailRedirectTo: location.href.split('#')[0] } });
-    if (error) { le.textContent = error.message.includes('registered') ? 'Este e-mail já tem acesso. Use Entrar.' : error.message.includes('Database error') ? 'Este e-mail não está autorizado. Peça a um administrador para incluí-lo.' : error.message; return; }
-    if (!data.session && !(await sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value })).error) return;
-    if (!data.session) le.textContent = 'Enviamos um link de confirmação para o seu e-mail. Confirme e depois toque em Entrar.';
-  };
-  $('#esq').onclick = async () => {
-    if (!em.checkValidity()) { le.textContent = 'Digite seu e-mail acima.'; return; }
-    const { error } = await sb.auth.resetPasswordForEmail(em.value.trim(), { redirectTo: location.href.split('#')[0] });
-    le.textContent = error ? error.message : 'Enviamos um link para redefinir a senha.';
+  $('#nav').hidden = true; $('#sair').hidden = true; $('#who').textContent = '';
+  const abas = [['entrar','Entrar'],['primeiro','Primeiro acesso'],['esqueci','Esqueci a senha']];
+  const email = $('#em')?.value || '';
+  const corpo = {
+    entrar: `<h2>Entrar</h2><label for="em">E-mail</label><input id="em" type="email" autocomplete="email" required>
+      ${campoSenha('pw','Senha','current-password')}<p class="err" id="le"></p><button class="pri big" type="submit">Entrar</button>`,
+    primeiro: `<h2>Criar minha senha</h2><p class="hint" style="margin-top:0">Use o e-mail que o administrador cadastrou e escolha uma senha com pelo menos 6 caracteres.</p>
+      <label for="em">E-mail</label><input id="em" type="email" autocomplete="email" required>
+      ${campoSenha('pw','Senha','new-password')}${campoSenha('pw2','Repita a senha','new-password')}<p class="err" id="le"></p><button class="pri big" type="submit">Criar acesso</button>`,
+    esqueci: `<h2>Redefinir senha</h2><p class="hint" style="margin-top:0">Enviaremos um link para o seu e-mail. Ao abrir o link, o app mostrará a tela para criar a nova senha.</p>
+      <label for="em">E-mail</label><input id="em" type="email" autocomplete="email" required><p class="err" id="le"></p><button class="pri big" type="submit">Enviar link</button>`,
+  }[modoLogin];
+  app.innerHTML = `<div class="tabs" role="tablist">${abas.map(([k,t]) => `<button role="tab" data-modo="${k}" aria-selected="${k===modoLogin}">${t}</button>`).join('')}</div>
+    <div class="card"><form id="fl">${corpo}</form></div>`;
+  const em = $('#em'), le = $('#le'); em.value = email; le.textContent = msg || '';
+  ligarVer();
+  app.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modoLogin = b.dataset.modo; telaLogin(); $('#em').focus(); });
+  $('#fl').onsubmit = async ev => { ev.preventDefault(); le.textContent = ''; const btn = $('#fl [type=submit]'); btn.disabled = true;
+    try {
+      const e = em.value.trim();
+      if (modoLogin === 'entrar') {
+        const { error } = await sb.auth.signInWithPassword({ email: e, password: $('#pw').value });
+        if (error) le.textContent = MSG_AUTH(error.message);
+      } else if (modoLogin === 'primeiro') {
+        if ($('#pw').value !== $('#pw2').value) { le.textContent = 'As duas senhas não são iguais.'; return; }
+        const { data, error } = await sb.auth.signUp({ email: e, password: $('#pw').value, options:{ emailRedirectTo: urlApp() } });
+        if (error) { le.textContent = MSG_AUTH(error.message); return; }
+        if (!data.session) { const r = await sb.auth.signInWithPassword({ email: e, password: $('#pw').value }); if (r.error) le.textContent = MSG_AUTH(r.error.message); }
+      } else {
+        const { error } = await sb.auth.resetPasswordForEmail(e, { redirectTo: urlApp() });
+        le.textContent = error ? MSG_AUTH(error.message) : 'Link enviado. Confira sua caixa de entrada (e o lixo eletrônico).';
+      }
+    } finally { btn.disabled = false; }
   };
 }
 
+function formSenha(titulo, texto, aoSalvar){
+  return { html: `<div class="card"><h2>${titulo}</h2>${texto ? `<p class="hint" style="margin-top:0">${texto}</p>` : ''}<form id="fn">
+    ${campoSenha('np','Nova senha','new-password')}${campoSenha('np2','Repita a nova senha','new-password')}
+    <p class="err" id="ne"></p><button class="pri big" type="submit">Salvar nova senha</button></form></div>`,
+    ligar(){ ligarVer(); $('#fn').onsubmit = async ev => { ev.preventDefault(); const ne = $('#ne');
+      if ($('#np').value !== $('#np2').value) { ne.textContent = 'As duas senhas não são iguais.'; return; }
+      const { error } = await sb.auth.updateUser({ password: $('#np').value });
+      if (error) ne.textContent = MSG_AUTH(error.message); else { toast('Senha alterada.'); aoSalvar(); }
+    }; } };
+}
 function telaNovaSenha(){
-  app.innerHTML = `<div class="card"><h2>Nova senha</h2><form id="fn"><label for="np">Nova senha</label><input id="np" type="password" minlength="6" required><p class="err" id="ne"></p><button class="pri" type="submit">Salvar</button></form></div>`;
-  $('#fn').onsubmit = async ev => { ev.preventDefault();
-    const { error } = await sb.auth.updateUser({ password: $('#np').value });
-    if (error) $('#ne').textContent = error.message.includes('different') ? 'A nova senha precisa ser diferente da atual.' : error.message; else { toast('Senha alterada.'); iniciar(); }
-  };
+  $('#nav').hidden = true;
+  const f = formSenha('Criar nova senha', 'Escolha uma senha com pelo menos 6 caracteres.', () => { history.replaceState(null, '', urlApp()); iniciar(); });
+  app.innerHTML = f.html; f.ligar(); $('#np').focus();
+}
+function renderConta(){
+  const f = formSenha('Alterar minha senha', '', () => render());
+  app.innerHTML = `<div class="card"><h2>Minha conta</h2><p style="margin:0">${esc(nomeEmail(S.email))}</p><p class="hint" style="margin-top:2px">${esc(S.email)}${S.admin ? ' · administrador' : ''}</p></div>
+    ${f.html}<button class="big" id="sair2">Sair do app</button>`;
+  f.ligar(); $('#sair2').onclick = () => sb.auth.signOut();
 }
 
 // ---------- Dados ----------
@@ -352,15 +382,15 @@ function renderUsuarios(){
 function render(){
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === S.tab));
   const cb = $('nav [data-tab=compra]'); cb.textContent = S.compra ? 'Compra •' : 'Compra';
-  ({ lista:renderLista, compra:renderCompra, historico:renderHist, usuarios:renderUsuarios })[S.tab]();
+  ({ lista:renderLista, compra:renderCompra, historico:renderHist, usuarios:renderUsuarios, conta:renderConta })[S.tab]();
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = async () => {
   S.tab = b.dataset.tab; localSet('tab', S.tab); window.scrollTo(0,0);
-  try { if (S.tab === 'historico') await carregarHist(); else if (S.tab !== 'usuarios') await carregarLista(); } catch(e){ falha(e); }
+  try { if (S.tab === 'historico') await carregarHist(); else if (S.tab === 'lista' || S.tab === 'compra') await carregarLista(); } catch(e){ falha(e); }
   render();
 });
 $('#sair').onclick = () => sb.auth.signOut();
-$('#senha').onclick = () => { $('#nav').hidden = true; telaNovaSenha(); };
+
 
 async function iniciar(){
   const { data:{ session } } = await sb.auth.getSession();
@@ -371,7 +401,7 @@ async function iniciar(){
   try {
     await carregarBase(); await carregarLista(); if (S.tab === 'historico') await carregarHist();
     S.admin = !!S.usuarios.find(u => u.email === S.email)?.admin;
-    $('#who').textContent = nomeEmail(S.email); $('#sair').hidden = false; $('#senha').hidden = false; $('#nav').hidden = false;
+    $('#who').textContent = nomeEmail(S.email); $('#sair').hidden = false; $('#nav').hidden = false;
     render();
   } catch(e){ falha(e); }
 }
