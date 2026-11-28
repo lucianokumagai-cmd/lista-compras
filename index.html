@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d4d2e">
+<title>Lista de Compras</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: prático, caloroso, de feira de bairro
+   IDEA: a comanda de papel presa no carrinho
+   PICTURE: a própria lista, com caixas grandes de marcar
+   COLOUR/TYPE: verde folha, papel branco, amarelo etiqueta de preço; Figtree
+   LAYOUT: uma coluna de até 720px, abas fixas embaixo no celular */
+:root{color-scheme:light dark;--bg:light-dark(#f4f1e8,#121812);--paper:light-dark(#fff,#1b231c);--ink:light-dark(#1b2119,#ecf0e6);--mute:light-dark(#5f6a5c,#a4ae9f);--line:light-dark(#e3dfd2,#2c372d);--green:light-dark(#1d4d2e,#7fc795);--green-ink:light-dark(#fff,#0f1a11);--tag:#f2b705;--red:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--green);color:var(--green-ink);padding:18px max(5vw,16px) 22px}
+header .row{max-width:720px;margin:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:28px;line-height:1.05;margin:0;font-weight:800;flex:1}
+h2{font-size:20px;margin:0 0 12px}
+h3{font-size:13px;margin:18px 0 6px;color:var(--mute);font-weight:600}
+main{max-width:720px;margin:auto;padding:16px max(4vw,12px) 110px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+button,input,select{font:inherit;font-size:16px}
+input,select{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)}
+input:disabled,select:disabled{opacity:.45}
+button{min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer;font-weight:600}
+button.pri{background:var(--green);color:var(--green-ink);border-color:var(--green)}
+button.big{width:100%;font-size:18px;min-height:54px}
+button.lnk{border:0;background:none;color:var(--mute);padding:4px 8px;min-height:36px}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--tag);outline-offset:2px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
+.hint{font-size:14px;color:var(--mute);margin:6px 0 0}
+.err{color:var(--red);font-size:14px;min-height:1em;margin:6px 0 0}
+nav{position:fixed;inset:auto 0 0 0;background:var(--paper);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;max-width:180px;border:0;border-radius:0;background:none;min-height:58px;color:var(--mute);font-size:15px}
+nav button[aria-current=true]{color:var(--green);box-shadow:inset 0 3px 0 var(--green)}
+.it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.it:first-of-type{border-top:0}
+.it .nm{flex:1}
+.it .by{display:block;font-size:13px;color:var(--mute)}
+.it input.q{width:90px;min-height:38px;padding:4px 8px}
+.chk{display:flex;align-items:center;gap:14px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+.chk input{width:28px;height:28px;min-height:0;accent-color:var(--green);flex:none}
+.chk.on .nm{text-decoration:line-through;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{min-height:38px;padding:4px 12px;border-radius:999px;font-weight:400}
+.chip.in{background:var(--tag);color:#1b2119;border-color:var(--tag)}
+.badge{display:inline-block;background:var(--tag);color:#1b2119;border-radius:6px;padding:0 8px;font-weight:800;font-size:14px}
+details{border-top:1px solid var(--line);padding:6px 0}
+summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weight:600}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--green)}
+.modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+.modal .card{max-width:440px;width:100%}
+.toast{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:10;max-width:90vw}
+[hidden]{display:none!important}
+@media(max-width:480px){.grid2{grid-template-columns:minmax(0,1fr)}h1{font-size:24px}}
+</style>
+</head>
+<body>
+<header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
+<main id="app"><div class="card">Carregando…</div></main>
+<nav id="nav" hidden>
+  <button data-tab="lista">Lista</button><button data-tab="compra">Compra</button><button data-tab="historico">Histórico</button><button data-tab="usuarios">Usuários</button>
+</nav>
+<div id="modal"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+{
+const SUPABASE_URL = "https://kjmrfpnvjrzxkhmiovzs.supabase.co";
+const SUPABASE_KEY = "sb_publishable_9sDBf3GenTcHISZV2KIzLw_7FPCYFBL";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hoje = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+const fmtData = s => s ? s.split('-').reverse().join('/') : '';
+const nomeEmail = e => (S.usuarios.find(u => u.email === e)?.nome) || (e || '').split('@')[0];
+function toast(msg){ const t = document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.append(t); setTimeout(()=>t.remove(), 2600); }
+function falha(e){ console.error(e); toast('Erro: ' + (e?.message || e)); }
+
+const S = { email:null, admin:false, tab: localGet('tab') || 'lista', cats:[], itens:[], lista:[], mercados:[], usuarios:[], compra:null, carrinho:[], hist:[], busca:'', buscaCompra:'' };
+function localGet(k){ try { return localStorage.getItem('lc_'+k); } catch { return null; } }
+function localSet(k,v){ try { localStorage.setItem('lc_'+k, v); } catch {} }
+
+// ---------- Login ----------
+function telaLogin(msg){
+  $('#nav').hidden = true; $('#sair').hidden = true; $('#who').textContent = '';
+  app.innerHTML = `<div class="card"><h2>Entrar</h2>
+    <form id="fl"><label for="em">E-mail</label><input id="em" type="email" autocomplete="email" required>
+    <label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" minlength="6" required>
+    <p class="err" id="le">${esc(msg||'')}</p>
+    <div class="grid2"><button class="pri" type="submit">Entrar</button><button type="button" id="cad">Criar acesso</button></div>
+    <p class="hint">Primeira vez? Digite seu e-mail autorizado, escolha uma senha (mínimo 6 caracteres) e toque em <b>Criar acesso</b>.</p>
+    <button type="button" class="lnk" id="esq">Esqueci a senha</button></form></div>`;
+  const em = $('#em'), pw = $('#pw'), le = $('#le');
+  $('#fl').onsubmit = async ev => { ev.preventDefault(); le.textContent='';
+    const { error } = await sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value });
+    if (error) le.textContent = error.message.includes('Invalid') ? 'E-mail ou senha incorretos.' : error.message.includes('confirm') ? 'Confirme seu e-mail pelo link que enviamos antes de entrar.' : error.message;
+  };
+  $('#cad').onclick = async () => { le.textContent='';
+    if (!em.checkValidity() || pw.value.length < 6) { le.textContent = 'Informe e-mail e senha com pelo menos 6 caracteres.'; return; }
+    const { data, error } = await sb.auth.signUp({ email: em.value.trim(), password: pw.value, options:{ emailRedirectTo: location.href.split('#')[0] } });
+    if (error) { le.textContent = error.message.includes('registered') ? 'Este e-mail já tem acesso. Use Entrar.' : error.message.includes('Database error') ? 'Este e-mail não está autorizado. Peça a um administrador para incluí-lo.' : error.message; return; }
+    if (!data.session && !(await sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value })).error) return;
+    if (!data.session) le.textContent = 'Enviamos um link de confirmação para o seu e-mail. Confirme e depois toque em Entrar.';
+  };
+  $('#esq').onclick = async () => {
+    if (!em.checkValidity()) { le.textContent = 'Digite seu e-mail acima.'; return; }
+    const { error } = await sb.auth.resetPasswordForEmail(em.value.trim(), { redirectTo: location.href.split('#')[0] });
+    le.textContent = error ? error.message : 'Enviamos um link para redefinir a senha.';
+  };
+}
+
+function telaNovaSenha(){
+  app.innerHTML = `<div class="card"><h2>Nova senha</h2><form id="fn"><label for="np">Nova senha</label><input id="np" type="password" minlength="6" required><p class="err" id="ne"></p><button class="pri" type="submit">Salvar</button></form></div>`;
+  $('#fn').onsubmit = async ev => { ev.preventDefault();
+    const { error } = await sb.auth.updateUser({ password: $('#np').value });
+    if (error) $('#ne').textContent = error.message; else { toast('Senha alterada.'); iniciar(); }
+  };
+}
+
+// ---------- Dados ----------
+async function q(p){ const { data, error } = await p; if (error) throw error; return data; }
+async function carregarBase(){
+  [S.cats, S.itens, S.mercados, S.usuarios] = await Promise.all([
+    q(sb.from('compras_categorias').select('*').order('ordem')),
+    q(sb.from('compras_itens').select('id,nome,categoria_id,padrao').order('nome')),
+    q(sb.from('compras_mercados').select('*').order('nome')),
+    q(sb.from('compras_usuarios').select('*').order('nome')),
+  ]);
+}
+async function carregarLista(){
+  S.lista = await q(sb.from('compras_lista').select('id,item_id,quantidade,adicionado_por,adicionado_em').order('adicionado_em'));
+  const ativas = await q(sb.from('compras_compras').select('*').eq('status','em_andamento').eq('iniciado_por', S.email).order('criado_em',{ascending:false}).limit(1));
+  S.compra = ativas[0] || null;
+  S.carrinho = S.compra ? await q(sb.from('compras_compra_itens').select('*').eq('compra_id', S.compra.id)) : [];
+}
+async function carregarHist(){
+  S.hist = await q(sb.from('compras_compras').select('*, compras_compra_itens(nome_item,categoria,quantidade,comprado)').eq('status','finalizada').order('data',{ascending:false}));
+}
+const item = id => S.itens.find(i => i.id === id);
+const catNome = id => S.cats.find(c => c.id === id)?.nome || 'Outros';
+function agrupar(rows, getCat){
+  const g = new Map(); for (const c of S.cats) g.set(c.nome, []);
+  for (const r of rows) { const c = getCat(r); if (!g.has(c)) g.set(c, []); g.get(c).push(r); }
+  return [...g].filter(([,v]) => v.length);
+}
+
+// ---------- Ações ----------
+async function addNaLista(itemId){
+  if (S.lista.some(l => l.item_id === itemId)) return;
+  const [row] = await q(sb.from('compras_lista').insert({ item_id: itemId }).select());
+  S.lista.push(row);
+}
+async function criarItem(nome, categoria_id){
+  nome = nome.trim().replace(/\s+/g,' '); nome = nome.charAt(0).toUpperCase() + nome.slice(1);
+  const ex = S.itens.find(i => i.nome.toLowerCase() === nome.toLowerCase());
+  if (ex) return ex;
+  const [row] = await q(sb.from('compras_itens').insert({ nome, categoria_id }).select('id,nome,categoria_id,padrao'));
+  S.itens.push(row); S.itens.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  return row;
+}
+
+// ---------- Painel de adicionar (usado na Lista e na Compra) ----------
+function painelAdicionar(prefixo, termo){
+  const t = termo.trim().toLowerCase();
+  const naLista = new Set(S.lista.map(l => l.item_id));
+  const achados = t ? S.itens.filter(i => i.nome.toLowerCase().includes(t)).slice(0, 30) : [];
+  const exato = S.itens.some(i => i.nome.toLowerCase() === t);
+  return `<label for="${prefixo}b">Buscar ou criar item</label>
+    <input id="${prefixo}b" type="search" placeholder="Ex.: arroz, detergente…" value="${esc(termo)}" autocomplete="off">
+    <div class="chips">${achados.map(i => `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}</div>
+    ${t && !exato ? `<div class="grid2" style="margin-top:12px"><select id="${prefixo}c" aria-label="Categoria do novo item">${S.cats.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
+      <button class="pri" id="${prefixo}n">Criar “${esc(termo.trim())}”</button></div><p class="hint">Item novo entra no catálogo para todos.</p>` : ''}`;
+}
+function ligarPainel(prefixo, campo, aoAdicionar){
+  const b = $('#'+prefixo+'b'); if (!b) return;
+  b.oninput = () => { S[campo] = b.value; render(); const nb = $('#'+prefixo+'b'); nb.focus(); nb.setSelectionRange(nb.value.length, nb.value.length); };
+  app.querySelectorAll('[data-add]').forEach(el => el.onclick = () => aoAdicionar(+el.dataset.add).catch(falha));
+  const n = $('#'+prefixo+'n');
+  if (n) n.onclick = async () => { try { const it = await criarItem(S[campo], +$('#'+prefixo+'c').value); S[campo] = ''; await aoAdicionar(it.id); } catch(e){ falha(e); } };
+}
+
+// ---------- Aba Lista ----------
+function renderLista(){
+  const grupos = agrupar(S.lista, l => catNome(item(l.item_id)?.categoria_id));
+  const naLista = new Set(S.lista.map(l => l.item_id));
+  app.innerHTML = `<div class="card"><h2>Para comprar <span class="badge">${S.lista.length}</span></h2>
+    ${S.lista.length ? grupos.map(([c, rows]) => `<h3>${esc(c)}</h3>${rows.map(l => `<div class="it"><span class="nm">${esc(item(l.item_id)?.nome)}<span class="by">por ${esc(nomeEmail(l.adicionado_por))}</span></span>
+      <input class="q" data-q="${l.id}" value="${esc(l.quantidade)}" placeholder="Qtd." aria-label="Quantidade">
+      <button class="lnk" data-rm="${l.id}" aria-label="Remover">✕</button></div>`).join('')}`).join('') : '<p class="hint">A lista está vazia. Adicione itens abaixo.</p>'}
+  </div>
+  <div class="card"><h2>Adicionar à lista</h2>${painelAdicionar('l', S.busca)}</div>
+  <div class="card"><h2>Catálogo por categoria</h2>
+    ${agrupar(S.itens, i => catNome(i.categoria_id)).map(([c, its]) => `<details><summary>${esc(c)} (${its.length})</summary><div class="chips">${its.map(i => `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}</div></details>`).join('')}
+  </div>`;
+  const add = async id => { await addNaLista(id); S.busca=''; render(); };
+  ligarPainel('l', 'busca', add);
+  app.querySelectorAll('details').forEach((d,i) => { if (localGet('cat'+i)==='1') d.open = true; d.ontoggle = () => localSet('cat'+i, d.open?'1':'0'); });
+  app.querySelectorAll('[data-rm]').forEach(el => el.onclick = async () => { try { await q(sb.from('compras_lista').delete().eq('id', +el.dataset.rm)); S.lista = S.lista.filter(l => l.id !== +el.dataset.rm); render(); } catch(e){ falha(e); } });
+  app.querySelectorAll('[data-q]').forEach(el => el.onchange = async () => { try { await q(sb.from('compras_lista').update({ quantidade: el.value.trim() || null }).eq('id', +el.dataset.q)); const l = S.lista.find(x => x.id === +el.dataset.q); if (l) l.quantidade = el.value.trim(); } catch(e){ falha(e); } });
+}
+
+// ---------- Aba Compra ----------
+let compraAberta = false;
+function renderCompra(){
+  if (!S.compra){
+    app.innerHTML = `<div class="card"><h2>Nova compra</h2>
+      <button class="pri big" id="ini" ${compraAberta?'hidden':''}>Iniciar compra</button>
+      <form id="fc" ${compraAberta?'':'hidden'}>
+        <div class="grid2"><div><label for="dt">Data da compra</label><input id="dt" type="date" value="${hoje()}" required ${compraAberta?'':'disabled'}></div>
+        <div><label for="mk">Mercado</label><input id="mk" list="mks" placeholder="Nome do mercado" required ${compraAberta?'':'disabled'} value="${esc(localGet('ultimoMercado')||'')}">
+        <datalist id="mks">${S.mercados.map(m=>`<option value="${esc(m.nome)}">`).join('')}</datalist></div></div>
+        <p class="err" id="ce"></p>
+        <div class="grid2"><button type="button" id="cc">Voltar</button><button class="pri" type="submit">Abrir a lista</button></div>
+      </form>
+      <p class="hint">${S.lista.length} ${S.lista.length===1?'item':'itens'} na lista para comprar.</p></div>`;
+    $('#ini').onclick = () => { compraAberta = true; render(); $('#mk').focus(); };
+    $('#cc').onclick = () => { compraAberta = false; render(); };
+    $('#fc').onsubmit = async ev => { ev.preventDefault();
+      const data = $('#dt').value, mercado = $('#mk').value.trim().replace(/\s+/g,' ');
+      if (!data || !mercado) { $('#ce').textContent = 'Informe a data e o mercado.'; return; }
+      try {
+        if (!S.mercados.some(m => m.nome.toLowerCase() === mercado.toLowerCase())) { const [m] = await q(sb.from('compras_mercados').insert({ nome: mercado }).select()); S.mercados.push(m); }
+        const [c] = await q(sb.from('compras_compras').insert({ data, mercado }).select());
+        localSet('ultimoMercado', mercado); S.compra = c; S.carrinho = []; compraAberta = false; render();
+      } catch(e){ falha(e); }
+    };
+    return;
+  }
+  const marcados = new Set(S.carrinho.filter(c => c.comprado).map(c => c.item_id));
+  const total = S.lista.length, feitos = S.lista.filter(l => marcados.has(l.item_id)).length;
+  const grupos = agrupar(S.lista, l => catNome(item(l.item_id)?.categoria_id));
+  app.innerHTML = `<div class="card"><h2>${esc(S.compra.mercado)} · ${fmtData(S.compra.data)}</h2>
+    <p class="hint" style="margin:0">${feitos} de ${total} no carrinho</p><div class="bar"><i style="width:${total?Math.round(feitos/total*100):0}%"></i></div>
+    ${grupos.map(([c, rows]) => `<h3>${esc(c)}</h3>${rows.map(l => { const on = marcados.has(l.item_id); return `<label class="chk ${on?'on':''}"><input type="checkbox" data-ck="${l.item_id}" ${on?'checked':''}><span class="nm">${esc(item(l.item_id)?.nome)}${l.quantidade?` <span class="by" style="display:inline">· ${esc(l.quantidade)}</span>`:''}</span></label>`; }).join('')}`).join('') || '<p class="hint">A lista está vazia. Adicione abaixo o que for comprando.</p>'}
+  </div>
+  <div class="card"><h2>Item fora da lista</h2>${painelAdicionar('c', S.buscaCompra)}<p class="hint">O item entra na lista e já fica marcado no carrinho.</p></div>
+  <div class="grid2"><button id="canc">Cancelar compra</button><button class="pri" id="fin">Finalizar compra</button></div>`;
+  app.querySelectorAll('[data-ck]').forEach(el => el.onchange = () => marcar(+el.dataset.ck, el.checked).catch(falha));
+  ligarPainel('c', 'buscaCompra', async id => { await addNaLista(id); await marcar(id, true); S.buscaCompra=''; render(); });
+  $('#fin').onclick = finalizar;
+  $('#canc').onclick = () => confirmar('Cancelar esta compra?', 'Os itens marcados serão desmarcados e a lista continua como está.', 'Cancelar compra', async () => { await q(sb.from('compras_compras').delete().eq('id', S.compra.id)); S.compra = null; S.carrinho = []; render(); });
+}
+async function marcar(itemId, on){
+  const it = item(itemId), l = S.lista.find(x => x.item_id === itemId);
+  if (on) {
+    const [row] = await q(sb.from('compras_compra_itens').upsert({ compra_id:S.compra.id, item_id:itemId, nome_item:it.nome, categoria:catNome(it.categoria_id), quantidade:l?.quantidade||null, comprado:true }, { onConflict:'compra_id,item_id' }).select());
+    S.carrinho = S.carrinho.filter(c => c.item_id !== itemId).concat(row);
+  } else {
+    await q(sb.from('compras_compra_itens').delete().eq('compra_id', S.compra.id).eq('item_id', itemId));
+    S.carrinho = S.carrinho.filter(c => c.item_id !== itemId);
+  }
+  render();
+}
+function finalizar(){
+  const marcados = new Set(S.carrinho.filter(c => c.comprado).map(c => c.item_id));
+  const nao = S.lista.filter(l => !marcados.has(l.item_id));
+  $('#modal').innerHTML = `<div class="modal"><div class="card"><h2>Finalizar compra</h2>
+    <p>${marcados.size} ${marcados.size===1?'item comprado':'itens comprados'}. ${nao.length ? `${nao.length} não ${nao.length===1?'foi comprado e continua':'foram comprados e continuam'} na lista para a próxima compra.` : 'Todos os itens da lista foram comprados.'}</p>
+    ${nao.length ? `<label class="chk" style="border:0"><input type="checkbox" id="regnao" checked><span>Registrar no histórico os itens não comprados</span></label>` : ''}
+    <div class="grid2" style="margin-top:12px"><button id="mv">Voltar</button><button class="pri" id="mok">Finalizar</button></div></div></div>`;
+  $('#mv').onclick = () => $('#modal').innerHTML = '';
+  $('#mok').onclick = async () => { $('#mok').disabled = true;
+    try {
+      if (nao.length && $('#regnao')?.checked) await q(sb.from('compras_compra_itens').insert(nao.map(l => { const it = item(l.item_id); return { compra_id:S.compra.id, item_id:l.item_id, nome_item:it.nome, categoria:catNome(it.categoria_id), quantidade:l.quantidade||null, comprado:false }; })));
+      if (marcados.size) await q(sb.from('compras_lista').delete().in('item_id', [...marcados]));
+      await q(sb.from('compras_compras').update({ status:'finalizada', finalizada_em:new Date().toISOString() }).eq('id', S.compra.id));
+      $('#modal').innerHTML = ''; toast('Compra finalizada.'); S.compra = null; S.carrinho = []; await carregarLista(); render();
+    } catch(e){ $('#mok').disabled = false; falha(e); }
+  };
+}
+function confirmar(titulo, texto, botao, acao){
+  $('#modal').innerHTML = `<div class="modal"><div class="card"><h2>${esc(titulo)}</h2><p>${esc(texto)}</p><div class="grid2"><button id="mv">Voltar</button><button class="pri" id="mok">${esc(botao)}</button></div></div></div>`;
+  $('#mv').onclick = () => $('#modal').innerHTML = '';
+  $('#mok').onclick = async () => { try { await acao(); } catch(e){ falha(e); } $('#modal').innerHTML = ''; };
+}
+
+// ---------- Aba Histórico ----------
+function renderHist(){
+  const cont = new Map();
+  for (const c of S.hist) for (const i of c.compras_compra_itens) if (i.comprado) cont.set(i.nome_item, (cont.get(i.nome_item)||0) + 1);
+  const top = [...cont].sort((a,b)=>b[1]-a[1]).slice(0,10), max = top[0]?.[1] || 1;
+  app.innerHTML = `<div class="card"><h2>Mais comprados em 12 meses</h2>
+    ${top.length ? top.map(([n,v]) => `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between"><span>${esc(n)}</span><span>${v}×</span></div><div class="bar"><i style="width:${Math.round(v/max*100)}%"></i></div></div>`).join('') : '<p class="hint">Nenhuma compra finalizada ainda.</p>'}</div>
+  <div class="card"><h2>Compras <span class="badge">${S.hist.length}</span></h2>
+    ${S.hist.map(c => { const sim = c.compras_compra_itens.filter(i=>i.comprado), nao = c.compras_compra_itens.filter(i=>!i.comprado);
+      return `<details><summary>${fmtData(c.data)} · ${esc(c.mercado)} · ${sim.length} ${sim.length===1?'item':'itens'}</summary>
+      <p class="hint" style="margin-top:0">Feita por ${esc(nomeEmail(c.iniciado_por))}</p>
+      <div class="chips">${sim.map(i=>`<span class="chip" style="border:1px solid var(--line);display:inline-flex;align-items:center">${esc(i.nome_item)}${i.quantidade?' · '+esc(i.quantidade):''}</span>`).join('')}</div>
+      ${nao.length?`<h3>Não comprados</h3><div class="chips">${nao.map(i=>`<span class="chip" style="border:1px dashed var(--line);display:inline-flex;align-items:center;color:var(--mute)">${esc(i.nome_item)}</span>`).join('')}</div>`:''}</details>`; }).join('')}
+    <p class="hint">Compras com mais de 12 meses são apagadas automaticamente todos os dias.</p></div>`;
+}
+
+// ---------- Aba Usuários ----------
+function renderUsuarios(){
+  app.innerHTML = `<div class="card"><h2>Usuários com acesso <span class="badge">${S.usuarios.length}</span></h2>
+    ${S.usuarios.map(u => `<div class="it"><span class="nm">${esc(u.nome || u.email.split('@')[0])}${u.admin?' <span class="badge">admin</span>':''}<span class="by">${esc(u.email)}</span></span>
+      ${S.admin && u.email !== S.email ? `<button class="lnk" data-del="${esc(u.email)}">Remover</button>` : ''}</div>`).join('')}</div>
+  ${S.admin ? `<div class="card"><h2>Adicionar usuários</h2><form id="fu">
+    <label for="ue">E-mails (um por linha ou separados por vírgula)</label>
+    <textarea id="ue" rows="3" style="width:100%;font:inherit;font-size:16px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)" required></textarea>
+    <label class="chk" style="border:0"><input type="checkbox" id="ua"><span>Pode gerenciar usuários (admin)</span></label>
+    <p class="err" id="uerr"></p><button class="pri" type="submit">Adicionar</button>
+    <p class="hint">Depois de adicionada, a pessoa abre o app e toca em <b>Criar acesso</b> com o mesmo e-mail.</p></form></div>` : '<p class="hint">Só administradores podem adicionar ou remover usuários.</p>'}`;
+  app.querySelectorAll('[data-del]').forEach(el => el.onclick = () => confirmar('Remover acesso?', el.dataset.del + ' não poderá mais ver nem alterar a lista.', 'Remover', async () => { await q(sb.from('compras_usuarios').delete().eq('email', el.dataset.del)); S.usuarios = S.usuarios.filter(u => u.email !== el.dataset.del); render(); }));
+  const f = $('#fu'); if (f) f.onsubmit = async ev => { ev.preventDefault();
+    const emails = [...new Set($('#ue').value.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+    const ruins = emails.filter(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+    if (ruins.length) { $('#uerr').textContent = 'E-mail inválido: ' + ruins.join(', '); return; }
+    try { await q(sb.from('compras_usuarios').upsert(emails.map(email => ({ email, admin: $('#ua').checked })), { onConflict:'email', ignoreDuplicates:true }));
+      S.usuarios = await q(sb.from('compras_usuarios').select('*').order('nome')); toast(emails.length + ' usuário(s) adicionado(s).'); render();
+    } catch(e){ falha(e); }
+  };
+}
+
+// ---------- Navegação ----------
+function render(){
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === S.tab));
+  const cb = $('nav [data-tab=compra]'); cb.textContent = S.compra ? 'Compra •' : 'Compra';
+  ({ lista:renderLista, compra:renderCompra, historico:renderHist, usuarios:renderUsuarios })[S.tab]();
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = async () => {
+  S.tab = b.dataset.tab; localSet('tab', S.tab); window.scrollTo(0,0);
+  try { if (S.tab === 'historico') await carregarHist(); else if (S.tab !== 'usuarios') await carregarLista(); } catch(e){ falha(e); }
+  render();
+});
+$('#sair').onclick = () => sb.auth.signOut();
+
+async function iniciar(){
+  const { data:{ session } } = await sb.auth.getSession();
+  if (!session) return telaLogin();
+  S.email = session.user.email.toLowerCase();
+  const { data: ok, error } = await sb.rpc('compras_autorizado');
+  if (error || !ok) { await sb.auth.signOut(); return telaLogin('O e-mail ' + S.email + ' não está autorizado. Peça a um administrador para incluí-lo.'); }
+  try {
+    await carregarBase(); await carregarLista(); if (S.tab === 'historico') await carregarHist();
+    S.admin = !!S.usuarios.find(u => u.email === S.email)?.admin;
+    $('#who').textContent = nomeEmail(S.email); $('#sair').hidden = false; $('#nav').hidden = false;
+    render();
+  } catch(e){ falha(e); }
+}
+let iniciado = false;
+sb.auth.onAuthStateChange((ev) => {
+  if (ev === 'PASSWORD_RECOVERY') return telaNovaSenha();
+  if (ev === 'SIGNED_OUT') { iniciado = false; return telaLogin(); }
+  if (ev === 'SIGNED_IN' || ev === 'INITIAL_SESSION') { if (!iniciado) { iniciado = true; setTimeout(iniciar, 0); } }
+});
+// Atualiza a lista a cada 20 s para ver o que os outros adicionaram
+setInterval(async () => {
+  if (document.hidden || !S.email || $('#modal').innerHTML || document.activeElement?.matches('input,textarea,select')) return;
+  if (S.tab === 'lista' || S.tab === 'compra') { try { await carregarLista(); render(); } catch {} }
+}, 20000);
+}
+</script>
+</body>
+</html>
