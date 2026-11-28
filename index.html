@@ -63,7 +63,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 </style>
 </head>
 <body>
-<header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
+<header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><button id="senha" class="lnk" style="color:inherit" hidden>Trocar senha</button><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
 <main id="app"><div class="card">Carregando…</div></main>
 <nav id="nav" hidden>
   <button data-tab="lista">Lista</button><button data-tab="compra">Compra</button><button data-tab="historico">Histórico</button><button data-tab="usuarios">Usuários</button>
@@ -90,7 +90,7 @@ function localSet(k,v){ try { localStorage.setItem('lc_'+k, v); } catch {} }
 
 // ---------- Login ----------
 function telaLogin(msg){
-  $('#nav').hidden = true; $('#sair').hidden = true; $('#who').textContent = '';
+  $('#nav').hidden = true; $('#sair').hidden = true; $('#senha').hidden = true; $('#who').textContent = '';
   app.innerHTML = `<div class="card"><h2>Entrar</h2>
     <form id="fl"><label for="em">E-mail</label><input id="em" type="email" autocomplete="email" required>
     <label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" minlength="6" required>
@@ -121,7 +121,7 @@ function telaNovaSenha(){
   app.innerHTML = `<div class="card"><h2>Nova senha</h2><form id="fn"><label for="np">Nova senha</label><input id="np" type="password" minlength="6" required><p class="err" id="ne"></p><button class="pri" type="submit">Salvar</button></form></div>`;
   $('#fn').onsubmit = async ev => { ev.preventDefault();
     const { error } = await sb.auth.updateUser({ password: $('#np').value });
-    if (error) $('#ne').textContent = error.message; else { toast('Senha alterada.'); iniciar(); }
+    if (error) $('#ne').textContent = error.message.includes('different') ? 'A nova senha precisa ser diferente da atual.' : error.message; else { toast('Senha alterada.'); iniciar(); }
   };
 }
 
@@ -332,6 +332,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = async () => {
   render();
 });
 $('#sair').onclick = () => sb.auth.signOut();
+$('#senha').onclick = () => { $('#nav').hidden = true; telaNovaSenha(); };
 
 async function iniciar(){
   const { data:{ session } } = await sb.auth.getSession();
@@ -342,7 +343,7 @@ async function iniciar(){
   try {
     await carregarBase(); await carregarLista(); if (S.tab === 'historico') await carregarHist();
     S.admin = !!S.usuarios.find(u => u.email === S.email)?.admin;
-    $('#who').textContent = nomeEmail(S.email); $('#sair').hidden = false; $('#nav').hidden = false;
+    $('#who').textContent = nomeEmail(S.email); $('#sair').hidden = false; $('#senha').hidden = false; $('#nav').hidden = false;
     render();
   } catch(e){ falha(e); }
 }
