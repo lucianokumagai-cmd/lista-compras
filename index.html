@@ -74,6 +74,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 {
 const SUPABASE_URL = "https://kjmrfpnvjrzxkhmiovzs.supabase.co";
 const SUPABASE_KEY = "sb_publishable_9sDBf3GenTcHISZV2KIzLw_7FPCYFBL";
+const RECUPERACAO = /type=recovery/.test(location.hash + location.search);
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -347,7 +348,7 @@ async function iniciar(){
     render();
   } catch(e){ falha(e); }
 }
-let iniciado = false, recuperando = location.hash.includes('type=recovery');
+let iniciado = false, recuperando = RECUPERACAO;
 sb.auth.onAuthStateChange((ev) => {
   if (ev === 'PASSWORD_RECOVERY' || (recuperando && ev !== 'SIGNED_OUT')) { recuperando = false; iniciado = true; return setTimeout(telaNovaSenha, 0); }
   if (ev === 'SIGNED_OUT') { iniciado = false; return telaLogin(); }
