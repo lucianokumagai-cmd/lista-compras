@@ -50,6 +50,7 @@ nav button[aria-current=true]{color:var(--green);box-shadow:inset 0 3px 0 var(--
 .chk.on .nm{text-decoration:line-through;color:var(--mute)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .chip{min-height:38px;padding:4px 12px;border-radius:999px;font-weight:400}
+.chip.outros{border-style:dashed;color:var(--green);font-weight:600}
 .chip.in{background:var(--tag);color:#1b2119;border-color:var(--tag)}
 .badge{display:inline-block;background:var(--tag);color:#1b2119;border-radius:6px;padding:0 8px;font-weight:800;font-size:14px}
 details{border-top:1px solid var(--line);padding:6px 0}
@@ -176,7 +177,7 @@ function painelAdicionar(prefixo, termo){
   const exato = S.itens.some(i => i.nome.toLowerCase() === t);
   return `<label for="${prefixo}b">Buscar ou criar item</label>
     <input id="${prefixo}b" type="search" placeholder="Ex.: arroz, detergente…" value="${esc(termo)}" autocomplete="off">
-    <div class="chips">${achados.map(i => `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}</div>
+    <div class="chips">${achados.map(i => `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}<button class="chip outros" data-outros="">+ Outros</button></div>
     ${t && !exato ? `<div class="grid2" style="margin-top:12px"><select id="${prefixo}c" aria-label="Categoria do novo item">${S.cats.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
       <button class="pri" id="${prefixo}n">Criar “${esc(termo.trim())}”</button></div><p class="hint">Item novo entra no catálogo para todos.</p>` : ''}`;
 }
@@ -184,8 +185,34 @@ function ligarPainel(prefixo, campo, aoAdicionar){
   const b = $('#'+prefixo+'b'); if (!b) return;
   b.oninput = () => { S[campo] = b.value; render(); const nb = $('#'+prefixo+'b'); nb.focus(); nb.setSelectionRange(nb.value.length, nb.value.length); };
   app.querySelectorAll('[data-add]').forEach(el => el.onclick = () => aoAdicionar(+el.dataset.add).catch(falha));
+  app.querySelectorAll('[data-outros]').forEach(el => el.onclick = () => novoItem(el.dataset.outros, S[campo], aoAdicionar));
   const n = $('#'+prefixo+'n');
   if (n) n.onclick = async () => { try { const it = await criarItem(S[campo], +$('#'+prefixo+'c').value); S[campo] = ''; await aoAdicionar(it.id); } catch(e){ falha(e); } };
+}
+
+function novoItem(catId, nomeInicial, aoAdicionar){
+  $('#modal').innerHTML = `<div class="modal"><div class="card"><h2>Cadastrar novo item</h2><form id="fo">
+    <label for="on">Nome do item</label><input id="on" required maxlength="80" value="${esc(nomeInicial.trim())}" autocomplete="off">
+    <label for="oc">Categoria</label><select id="oc">${S.cats.map(c=>`<option value="${c.id}" ${String(c.id)===String(catId)?'selected':''}>${esc(c.nome)}</option>`).join('')}</select>
+    <label for="oq">Quantidade (opcional)</label><input id="oq" maxlength="30" placeholder="Ex.: 2 kg, 3 un.">
+    <p class="err" id="oe"></p><p class="hint">O item fica salvo no catálogo para todos e entra na lista.</p>
+    <div class="grid2"><button type="button" id="ov">Voltar</button><button class="pri" type="submit" id="ok">Salvar e adicionar</button></div></form></div></div>`;
+  $('#ov').onclick = () => $('#modal').innerHTML = '';
+  $('#on').focus();
+  $('#fo').onsubmit = async ev => { ev.preventDefault();
+    const nome = $('#on').value.trim(), qtd = $('#oq').value.trim();
+    if (!nome) { $('#oe').textContent = 'Digite o nome do item.'; return; }
+    $('#ok').disabled = true;
+    try {
+      const it = await criarItem(nome, +$('#oc').value);
+      S.busca = ''; S.buscaCompra = '';
+      $('#modal').innerHTML = '';
+      await aoAdicionar(it.id);
+      const l = S.lista.find(x => x.item_id === it.id);
+      if (qtd && l) { await q(sb.from('compras_lista').update({ quantidade: qtd }).eq('id', l.id)); l.quantidade = qtd; render(); }
+      toast('“' + it.nome + '” adicionado.');
+    } catch(e){ $('#ok').disabled = false; falha(e); }
+  };
 }
 
 // ---------- Aba Lista ----------
@@ -199,7 +226,7 @@ function renderLista(){
   </div>
   <div class="card"><h2>Adicionar à lista</h2>${painelAdicionar('l', S.busca)}</div>
   <div class="card"><h2>Catálogo por categoria</h2>
-    ${agrupar(S.itens, i => catNome(i.categoria_id)).map(([c, its]) => `<details><summary>${esc(c)} (${its.length})</summary><div class="chips">${its.map(i => `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}</div></details>`).join('')}
+    ${agrupar(S.itens, i => catNome(i.categoria_id)).map(([c, its]) => `<details><summary>${esc(c)} (${its.length})</summary><div class="chips">${its.map(i => `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}<button class="chip outros" data-outros="${S.cats.find(x => x.nome === c)?.id || ''}">+ Outros</button></div></details>`).join('')}
   </div>`;
   const add = async id => { await addNaLista(id); S.busca=''; render(); };
   ligarPainel('l', 'busca', add);
