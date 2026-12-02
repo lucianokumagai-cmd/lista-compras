@@ -97,7 +97,7 @@ const MSG_AUTH = m => m.includes('Invalid') ? 'E-mail ou senha incorretos.' : m.
 const urlApp = () => location.href.split('#')[0].split('?')[0];
 const campoSenha = (id, rotulo, auto) => `<label for="${id}">${rotulo}</label><div style="display:flex;gap:8px"><input id="${id}" type="password" autocomplete="${auto}" minlength="6" required><button type="button" class="lnk" data-ver="${id}" aria-label="Mostrar senha">Ver</button></div>`;
 function ligarVer(){ app.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => { const i = $('#'+b.dataset.ver); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'Ver' : 'Ocultar'; }); }
-let modoLogin = 'entrar';
+let modoLogin = 'entrar', msgPendente = '';
 function telaLogin(msg){
   $('#nav').hidden = true; $('#sair').hidden = true; $('#who').textContent = '';
   const abas = [['entrar','Entrar'],['primeiro','Primeiro acesso'],['esqueci','Esqueci a senha']];
@@ -113,7 +113,7 @@ function telaLogin(msg){
   }[modoLogin];
   app.innerHTML = `<div class="tabs" role="tablist">${abas.map(([k,t]) => `<button role="tab" data-modo="${k}" aria-selected="${k===modoLogin}">${t}</button>`).join('')}</div>
     <div class="card"><form id="fl">${corpo}</form></div>`;
-  const em = $('#em'), le = $('#le'); em.value = email; le.textContent = msg || '';
+  const em = $('#em'), le = $('#le'); em.value = email; le.textContent = msg || msgPendente; msgPendente = '';
   ligarVer();
   app.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { modoLogin = b.dataset.modo; telaLogin(); $('#em').focus(); });
   $('#fl').onsubmit = async ev => { ev.preventDefault(); le.textContent = ''; const btn = $('#fl [type=submit]'); btn.disabled = true;
@@ -397,7 +397,7 @@ async function iniciar(){
   if (!session) return telaLogin();
   S.email = session.user.email.toLowerCase();
   const { data: ok, error } = await sb.rpc('compras_autorizado');
-  if (error || !ok) { await sb.auth.signOut(); return telaLogin('O e-mail ' + S.email + ' não está autorizado. Peça a um administrador para incluí-lo.'); }
+  if (error || !ok) { msgPendente = 'O e-mail ' + S.email + ' não está autorizado. Peça a um administrador para incluí-lo.'; await sb.auth.signOut(); return; }
   try {
     await carregarBase(); await carregarLista(); if (S.tab === 'historico') await carregarHist();
     S.admin = !!S.usuarios.find(u => u.email === S.email)?.admin;
@@ -405,11 +405,14 @@ async function iniciar(){
     render();
   } catch(e){ falha(e); }
 }
-let iniciado = false, recuperando = RECUPERACAO;
-sb.auth.onAuthStateChange((ev) => {
-  if (ev === 'PASSWORD_RECOVERY' || (recuperando && ev !== 'SIGNED_OUT')) { recuperando = false; iniciado = true; return setTimeout(telaNovaSenha, 0); }
-  if (ev === 'SIGNED_OUT') { iniciado = false; return telaLogin(); }
-  if (ev === 'SIGNED_IN' || ev === 'INITIAL_SESSION') { if (!iniciado) { iniciado = true; setTimeout(iniciar, 0); } }
+let recuperando = RECUPERACAO, emailAtivo = null;
+sb.auth.onAuthStateChange((ev, session) => {
+  if (ev === 'PASSWORD_RECOVERY' || (recuperando && ev !== 'SIGNED_OUT')) { recuperando = false; emailAtivo = session?.user?.email || null; return setTimeout(telaNovaSenha, 0); }
+  if (ev === 'SIGNED_OUT' || !session) { emailAtivo = null; S.email = null; return setTimeout(() => telaLogin(), 0); }
+  if (ev === 'SIGNED_IN' || ev === 'INITIAL_SESSION') {
+    // Só (re)inicia quando muda quem está logado; evita recarregar a tela ao voltar para a aba
+    if (emailAtivo !== session.user.email) { emailAtivo = session.user.email; setTimeout(iniciar, 0); }
+  }
 });
 // Atualiza a lista a cada 20 s para ver o que os outros adicionaram
 setInterval(async () => {
