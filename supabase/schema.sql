@@ -99,12 +99,18 @@ create policy compras_lista_all on public.compras_lista for all to authenticated
 create policy compras_compras_all on public.compras_compras for all to authenticated using (public.compras_autorizado()) with check (public.compras_autorizado());
 create policy compras_compra_itens_all on public.compras_compra_itens for all to authenticated using (public.compras_autorizado()) with check (public.compras_autorizado());
 
-revoke all on function public.compras_autorizado() from anon;
-revoke all on function public.compras_admin() from anon;
+revoke execute on function public.compras_autorizado() from public, anon;
+revoke execute on function public.compras_admin() from public, anon;
+grant execute on function public.compras_autorizado() to authenticated;
+grant execute on function public.compras_admin() to authenticated;
 
 -- Limpeza automática: apaga compras com mais de 12 meses
 create or replace function public.compras_limpar_antigas()
 returns void language sql security definer set search_path = public as $$
   delete from public.compras_compras where data < (current_date - interval '12 months');
 $$;
-revoke all on function public.compras_limpar_antigas() from anon, authenticated;
+revoke execute on function public.compras_limpar_antigas() from public, anon, authenticated;
+
+-- Agenda a limpeza todo dia às 06:15 UTC (03:15 em Brasília)
+create extension if not exists pg_cron;
+select cron.schedule('compras-limpar-antigas', '15 6 * * *', 'select public.compras_limpar_antigas()');
