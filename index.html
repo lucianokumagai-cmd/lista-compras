@@ -259,6 +259,30 @@ function novoItem(catId, nomeInicial, aoAdicionar){
   };
 }
 
+let modoEdicao = false;
+function editarItem(id){
+  const it = item(id); if (!it) return;
+  $('#modal').innerHTML = `<div class="modal"><div class="card"><h2>Editar item</h2><form id="fe">
+    <label for="en">Nome</label><input id="en" required maxlength="80" value="${esc(it.nome)}" autocomplete="off">
+    <label for="ec">Categoria</label><select id="ec">${S.cats.map(c=>`<option value="${c.id}" ${c.id===it.categoria_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select>
+    <p class="err" id="ee"></p><p class="hint">A mudança vale para todos os usuários.</p>
+    <div class="grid2"><button type="button" id="ev">Voltar</button><button class="pri" type="submit" id="es">Salvar</button></div></form></div></div>`;
+  $('#ev').onclick = () => $('#modal').innerHTML = '';
+  $('#ec').focus();
+  $('#fe').onsubmit = async ev => { ev.preventDefault();
+    let nome = $('#en').value.trim().replace(/\s+/g,' '); nome = nome.charAt(0).toUpperCase() + nome.slice(1);
+    const categoria_id = +$('#ec').value;
+    if (!nome) { $('#ee').textContent = 'Digite o nome do item.'; return; }
+    if (S.itens.some(i => i.id !== id && i.nome.toLowerCase() === nome.toLowerCase())) { $('#ee').textContent = 'Já existe um item com esse nome.'; return; }
+    $('#es').disabled = true;
+    try {
+      await q(sb.from('compras_itens').update({ nome, categoria_id }).eq('id', id));
+      it.nome = nome; it.categoria_id = categoria_id; S.itens.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+      $('#modal').innerHTML = ''; toast('“' + nome + '” agora está em ' + catNome(categoria_id) + '.'); render();
+    } catch(e){ $('#es').disabled = false; falha(e); }
+  };
+}
+
 // ---------- Aba Lista ----------
 function renderLista(){
   const t = semAcento(S.busca);
@@ -270,14 +294,18 @@ function renderLista(){
     ${t && S.lista.length && !visiveis.length ? '<p class="hint">Nenhum item da lista corresponde à busca.</p>' : ''}
     ${visiveis.length ? grupos.map(([c, rows]) => `<h3>${esc(c)}</h3>${rows.map(l => `<div class="it"><span class="nm">${esc(item(l.item_id)?.nome)}<span class="by">por ${esc(nomeEmail(l.adicionado_por))}</span></span>
       <input class="q" data-q="${l.id}" value="${esc(l.quantidade)}" placeholder="Qtd." aria-label="Quantidade">
-      <button class="lnk" data-rm="${l.id}" aria-label="Remover">✕</button></div>`).join('')}`).join('') : (t ? '' : '<p class="hint">A lista está vazia. Use a busca acima para incluir itens.</p>')}
+      <button class="lnk" data-ed="${l.item_id}" aria-label="Editar item">Editar</button><button class="lnk" data-rm="${l.id}" aria-label="Remover">✕</button></div>`).join('')}`).join('') : (t ? '' : '<p class="hint">A lista está vazia. Use a busca acima para incluir itens.</p>')}
   </div>
-  <div class="card"><h2>Catálogo por categoria</h2>
-    ${agrupar(S.itens, i => catNome(i.categoria_id)).map(([c, its]) => `<details><summary>${esc(c)} (${its.length})</summary><div class="chips">${its.map(i => `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}<button class="chip outros" data-outros="${S.cats.find(x => x.nome === c)?.id || ''}">+ Outros</button></div></details>`).join('')}
+  <div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1;margin:0">Catálogo por categoria</h2>
+    <button id="modoEd" class="${modoEdicao?'pri':''}" aria-pressed="${modoEdicao}">${modoEdicao?'Concluir edição':'Mudar categorias'}</button></div>
+    ${modoEdicao ? '<p class="hint">Toque em um item para mudar a categoria ou corrigir o nome.</p>' : ''}
+    ${agrupar(S.itens, i => catNome(i.categoria_id)).map(([c, its]) => `<details><summary>${esc(c)} (${its.length})</summary><div class="chips">${its.map(i => modoEdicao ? `<button class="chip" data-ed="${i.id}">✎ ${esc(i.nome)}</button>` : `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}<button class="chip outros" data-outros="${S.cats.find(x => x.nome === c)?.id || ''}">+ Outros</button></div></details>`).join('')}
   </div>`;
   const add = async id => { await addNaLista(id); S.busca=''; render(); $('#lb')?.focus(); };
   ligarPainel('l', 'busca', add);
   app.querySelectorAll('details').forEach((d,i) => { if (localGet('cat'+i)==='1') d.open = true; d.ontoggle = () => localSet('cat'+i, d.open?'1':'0'); });
+  $('#modoEd').onclick = () => { modoEdicao = !modoEdicao; render(); };
+  app.querySelectorAll('[data-ed]').forEach(el => el.onclick = () => editarItem(+el.dataset.ed));
   app.querySelectorAll('[data-rm]').forEach(el => el.onclick = async () => { try { await q(sb.from('compras_lista').delete().eq('id', +el.dataset.rm)); S.lista = S.lista.filter(l => l.id !== +el.dataset.rm); render(); } catch(e){ falha(e); } });
   app.querySelectorAll('[data-q]').forEach(el => el.onchange = async () => { try { await q(sb.from('compras_lista').update({ quantidade: el.value.trim() || null }).eq('id', +el.dataset.q)); const l = S.lista.find(x => x.id === +el.dataset.q); if (l) l.quantidade = el.value.trim(); } catch(e){ falha(e); } });
 }
