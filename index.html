@@ -69,7 +69,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 <header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
 <main id="app"><div class="card">Carregando…</div></main>
 <nav id="nav" hidden>
-  <button data-tab="lista">Lista</button><button data-tab="compra">Compra</button><button data-tab="historico">Histórico</button><button data-tab="usuarios">Usuários</button><button data-tab="conta">Conta</button>
+  <button data-tab="lista">Lista</button><button data-tab="compra">Compra</button><button data-tab="historico">Histórico</button><button data-tab="usuarios">Família</button><button data-tab="conta">Conta</button>
 </nav>
 <div id="modal"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -77,7 +77,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 {
 const SUPABASE_URL = "https://kjmrfpnvjrzxkhmiovzs.supabase.co";
 const SUPABASE_KEY = "sb_publishable_9sDBf3GenTcHISZV2KIzLw_7FPCYFBL";
-const VERSAO = '2026-12-06b';
+const VERSAO = '2026-12-11a';
 const RECUPERACAO = /type=recovery/.test(location.hash + location.search);
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = s => document.querySelector(s);
@@ -89,7 +89,7 @@ const nomeEmail = e => (S.usuarios.find(u => u.email === e)?.nome) || (e || '').
 function toast(msg){ const t = document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.append(t); setTimeout(()=>t.remove(), 2600); }
 function falha(e){ console.error(e); toast('Erro: ' + (e?.message || e)); }
 
-const S = { email:null, admin:false, tab: localGet('tab') || 'lista', cats:[], itens:[], lista:[], mercados:[], usuarios:[], compra:null, carrinho:[], hist:[], busca:'', buscaCompra:'' };
+const S = { email:null, admin:false, superadmin:false, familia:null, familias:[], todosUsuarios:[], tab: localGet('tab') || 'lista', cats:[], itens:[], lista:[], mercados:[], usuarios:[], compra:null, carrinho:[], hist:[], busca:'', buscaCompra:'' };
 function localGet(k){ try { return localStorage.getItem('lc_'+k); } catch { return null; } }
 function localSet(k,v){ try { localStorage.setItem('lc_'+k, v); } catch {} }
 
@@ -153,7 +153,7 @@ function telaNovaSenha(){
 }
 function renderConta(){
   const f = formSenha('Alterar minha senha', '', () => render());
-  app.innerHTML = `<div class="card"><h2>Minha conta</h2><p style="margin:0">${esc(nomeEmail(S.email))}</p><p class="hint" style="margin-top:2px">${esc(S.email)}${S.admin ? ' · administrador' : ''}</p></div>
+  app.innerHTML = `<div class="card"><h2>Minha conta</h2><p style="margin:0">${esc(nomeEmail(S.email))}</p><p class="hint" style="margin-top:2px">${esc(S.email)}${S.superadmin ? ' · dono do app' : S.admin ? ' · administrador' : ''}</p><p class="hint" style="margin-top:2px">Família: <b>${esc(S.familia?.nome)}</b></p></div>
     ${f.html}<button class="big" id="sair2">Sair do app</button>`;
   f.ligar(); $('#sair2').onclick = () => sb.auth.signOut();
 }
@@ -161,13 +161,25 @@ function renderConta(){
 // ---------- Dados ----------
 async function q(p){ const { data, error } = await p; if (error) throw error; return data; }
 async function carregarBase(){
-  [S.cats, S.itens, S.mercados, S.usuarios] = await Promise.all([
+  [S.cats, S.itens, S.mercados] = await Promise.all([
     q(sb.from('compras_categorias').select('*').order('ordem')),
-    q(sb.from('compras_itens').select('id,nome,categoria_id,padrao').order('nome')),
+    q(sb.from('compras_itens').select('id,nome,categoria_id,padrao,familia_id').order('nome')),
     q(sb.from('compras_mercados').select('*').order('nome')),
-    q(sb.from('compras_usuarios').select('*').order('nome')),
   ]);
+  await recarregarUsuarios();
 }
+// O banco (RLS) só devolve a família do usuário; o superadmin recebe todas as famílias e usuários
+async function recarregarUsuarios(){
+  [S.todosUsuarios, S.familias] = await Promise.all([
+    q(sb.from('compras_usuarios').select('*').order('nome')),
+    q(sb.from('compras_familias').select('*').order('nome')),
+  ]);
+  const eu = S.todosUsuarios.find(u => u.email === S.email);
+  S.familia = S.familias.find(f => f.id === eu?.familia_id) || null;
+  S.usuarios = S.todosUsuarios.filter(u => u.familia_id === eu?.familia_id);
+  S.admin = !!eu?.admin; S.superadmin = !!eu?.superadmin;
+}
+const podeEditar = it => !!it && (it.familia_id != null || S.superadmin);
 async function carregarLista(){
   S.lista = await q(sb.from('compras_lista').select('id,item_id,quantidade,adicionado_por,adicionado_em').order('adicionado_em'));
   const ativas = await q(sb.from('compras_compras').select('*').eq('status','em_andamento').eq('iniciado_por', S.email).order('criado_em',{ascending:false}).limit(1));
@@ -212,7 +224,7 @@ function painelAdicionar(prefixo, termo, rotulo = 'Buscar ou criar item'){
     <input id="${prefixo}b" type="search" enterkeyhint="done" placeholder="Ex.: arroz, detergente…" value="${esc(termo)}" autocomplete="off">${aviso}
     <div class="chips">${achados.map(i => `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}<button class="chip outros" data-outros="">+ Outros</button></div>
     ${t && !exato ? `<div class="grid2" style="margin-top:12px"><select id="${prefixo}c" aria-label="Categoria do novo item">${S.cats.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
-      <button class="pri" id="${prefixo}n">Criar “${esc(termo.trim())}”</button></div><p class="hint">Item novo entra no catálogo para todos.</p>` : ''}`;
+      <button class="pri" id="${prefixo}n">Criar “${esc(termo.trim())}”</button></div><p class="hint">Item novo entra no catálogo da sua família.</p>` : ''}`;
 }
 function ligarPainel(prefixo, campo, aoAdicionar){
   const b = $('#'+prefixo+'b'); if (!b) return;
@@ -240,7 +252,7 @@ function novoItem(catId, nomeInicial, aoAdicionar){
     <label for="on">Nome do item</label><input id="on" required maxlength="80" value="${esc(nomeInicial.trim())}" autocomplete="off">
     <label for="oc">Categoria</label><select id="oc">${S.cats.map(c=>`<option value="${c.id}" ${String(c.id)===String(catId)?'selected':''}>${esc(c.nome)}</option>`).join('')}</select>
     <label for="oq">Quantidade (opcional)</label><input id="oq" maxlength="30" placeholder="Ex.: 2 kg, 3 un.">
-    <p class="err" id="oe"></p><p class="hint">O item fica salvo no catálogo para todos e entra na lista.</p>
+    <p class="err" id="oe"></p><p class="hint">O item fica salvo no catálogo da sua família e entra na lista.</p>
     <div class="grid2"><button type="button" id="ov">Voltar</button><button class="pri" type="submit" id="ok">Salvar e adicionar</button></div></form></div></div>`;
   $('#ov').onclick = () => $('#modal').innerHTML = '';
   $('#on').focus();
@@ -262,11 +274,11 @@ function novoItem(catId, nomeInicial, aoAdicionar){
 
 let modoEdicao = false;
 function editarItem(id){
-  const it = item(id); if (!it) return;
+  const it = item(id); if (!podeEditar(it)) return;
   $('#modal').innerHTML = `<div class="modal"><div class="card"><h2>Editar item</h2><form id="fe">
     <label for="en">Nome</label><input id="en" required maxlength="80" value="${esc(it.nome)}" autocomplete="off">
     <label for="ec">Categoria</label><select id="ec">${S.cats.map(c=>`<option value="${c.id}" ${c.id===it.categoria_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select>
-    <p class="err" id="ee"></p><p class="hint">A mudança vale para todos os usuários.</p>
+    <p class="err" id="ee"></p><p class="hint">${it.familia_id == null ? 'Item do catálogo padrão: a mudança vale para todas as famílias.' : 'A mudança vale para todos da sua família.'}</p>
     <div class="grid2"><button type="button" id="ev">Voltar</button><button class="pri" type="submit" id="es">Salvar</button></div></form></div></div>`;
   $('#ev').onclick = () => $('#modal').innerHTML = '';
   $('#ec').focus();
@@ -295,12 +307,12 @@ function renderLista(){
     ${t && S.lista.length && !visiveis.length ? '<p class="hint">Nenhum item da lista corresponde à busca.</p>' : ''}
     ${visiveis.length ? grupos.map(([c, rows]) => `<h3>${esc(c)}</h3>${rows.map(l => `<div class="it"><span class="nm">${esc(item(l.item_id)?.nome)}<span class="by">por ${esc(nomeEmail(l.adicionado_por))}</span></span>
       <input class="q" data-q="${l.id}" value="${esc(l.quantidade)}" placeholder="Qtd." aria-label="Quantidade">
-      <button class="lnk" data-ed="${l.item_id}" aria-label="Editar item">Editar</button><button class="lnk" data-rm="${l.id}" aria-label="Remover">✕</button></div>`).join('')}`).join('') : (t ? '' : '<p class="hint">A lista está vazia. Use a busca acima para incluir itens.</p>')}
+      ${podeEditar(item(l.item_id)) ? `<button class="lnk" data-ed="${l.item_id}" aria-label="Editar item">Editar</button>` : ''}<button class="lnk" data-rm="${l.id}" aria-label="Remover">✕</button></div>`).join('')}`).join('') : (t ? '' : '<p class="hint">A lista está vazia. Use a busca acima para incluir itens.</p>')}
   </div>
   <div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1;margin:0">Catálogo por categoria</h2>
     <button id="modoEd" class="${modoEdicao?'pri':''}" aria-pressed="${modoEdicao}">${modoEdicao?'Concluir edição':'Mudar categorias'}</button></div>
-    ${modoEdicao ? '<p class="hint">Toque em um item para mudar a categoria ou corrigir o nome.</p>' : ''}
-    ${agrupar(S.itens, i => catNome(i.categoria_id)).map(([c, its]) => `<details><summary>${esc(c)} (${its.length})</summary><div class="chips">${its.map(i => modoEdicao ? `<button class="chip" data-ed="${i.id}">✎ ${esc(i.nome)}</button>` : `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}<button class="chip outros" data-outros="${S.cats.find(x => x.nome === c)?.id || ''}">+ Outros</button></div></details>`).join('')}
+    ${modoEdicao ? `<p class="hint">Toque em um item para mudar a categoria ou corrigir o nome.${S.superadmin ? '' : ' Itens do catálogo padrão (apagados) são de todas as famílias e não podem ser alterados; cadastre uma versão sua com + Outros.'}</p>` : ''}
+    ${agrupar(S.itens, i => catNome(i.categoria_id)).map(([c, its]) => `<details><summary>${esc(c)} (${its.length})</summary><div class="chips">${its.map(i => modoEdicao ? (podeEditar(i) ? `<button class="chip" data-ed="${i.id}">✎ ${esc(i.nome)}</button>` : `<span class="chip" style="display:inline-flex;align-items:center;opacity:.5">${esc(i.nome)}</span>`) : `<button class="chip ${naLista.has(i.id)?'in':''}" data-add="${i.id}">${naLista.has(i.id)?'✓ ':'+ '}${esc(i.nome)}</button>`).join('')}<button class="chip outros" data-outros="${S.cats.find(x => x.nome === c)?.id || ''}">+ Outros</button></div></details>`).join('')}
   </div>`;
   const add = async id => { await addNaLista(id); S.busca=''; render(); $('#lb')?.focus(); };
   ligarPainel('l', 'busca', add);
@@ -409,24 +421,61 @@ function renderHist(){
 }
 
 // ---------- Aba Usuários ----------
+const lerEmails = txt => [...new Set(txt.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+const emailsRuins = emails => emails.filter(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+const campoEmails = id => `<textarea id="${id}" rows="3" style="width:100%;font:inherit;font-size:16px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)" required></textarea>`;
+// Inclui e-mails numa família e avisa quais não entraram (por exemplo, já usam o app em outra família)
+async function incluirUsuarios(emails, familia_id, admin){
+  await q(sb.from('compras_usuarios').upsert(emails.map(email => ({ email, admin, familia_id })), { onConflict:'email', ignoreDuplicates:true }));
+  await recarregarUsuarios();
+  const fora = emails.filter(e => !S.todosUsuarios.some(u => u.email === e && u.familia_id === familia_id));
+  const ok = emails.length - fora.length;
+  toast(ok + ' usuário(s) adicionado(s).' + (fora.length ? ' Não incluídos (já têm acesso em outra família): ' + fora.join(', ') : ''));
+}
 function renderUsuarios(){
-  app.innerHTML = `<div class="card"><h2>Usuários com acesso <span class="badge">${S.usuarios.length}</span></h2>
+  const famNome = S.familia?.nome || 'sua família';
+  const outras = S.familias.filter(f => f.id !== S.familia?.id);
+  app.innerHTML = `<div class="card"><h2>${esc(famNome)} <span class="badge">${S.usuarios.length}</span></h2>
+    <p class="hint" style="margin-top:0">Só as pessoas desta família veem a sua lista, compras e histórico.</p>
     ${S.usuarios.map(u => `<div class="it"><span class="nm">${esc(u.nome || u.email.split('@')[0])}${u.admin?' <span class="badge">admin</span>':''}<span class="by">${esc(u.email)}</span></span>
-      ${S.admin && u.email !== S.email ? `<button class="lnk" data-del="${esc(u.email)}">Remover</button>` : ''}</div>`).join('')}</div>
-  ${S.admin ? `<div class="card"><h2>Adicionar usuários</h2><form id="fu">
-    <label for="ue">E-mails (um por linha ou separados por vírgula)</label>
-    <textarea id="ue" rows="3" style="width:100%;font:inherit;font-size:16px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)" required></textarea>
-    <label class="chk" style="border:0"><input type="checkbox" id="ua"><span>Pode gerenciar usuários (admin)</span></label>
+      ${(S.admin && u.email !== S.email && (!u.superadmin || S.superadmin)) ? `<button class="lnk" data-del="${esc(u.email)}">Remover</button>` : ''}</div>`).join('')}</div>
+  ${S.admin ? `<div class="card"><h2>Adicionar pessoas da família</h2><form id="fu">
+    <label for="ue">E-mails (um por linha ou separados por vírgula)</label>${campoEmails('ue')}
+    <label class="chk" style="border:0"><input type="checkbox" id="ua"><span>Pode gerenciar usuários da família (admin)</span></label>
     <p class="err" id="uerr"></p><button class="pri" type="submit">Adicionar</button>
-    <p class="hint">Depois de adicionada, a pessoa abre o app e toca em <b>Criar acesso</b> com o mesmo e-mail.</p></form></div>` : '<p class="hint">Só administradores podem adicionar ou remover usuários.</p>'}`;
-  app.querySelectorAll('[data-del]').forEach(el => el.onclick = () => confirmar('Remover acesso?', el.dataset.del + ' não poderá mais ver nem alterar a lista.', 'Remover', async () => { await q(sb.from('compras_usuarios').delete().eq('email', el.dataset.del)); S.usuarios = S.usuarios.filter(u => u.email !== el.dataset.del); render(); }));
+    <p class="hint">Depois de adicionada, a pessoa abre o app e toca em <b>Primeiro acesso</b> com o mesmo e-mail.</p></form></div>` : '<p class="hint">Só administradores da família podem adicionar ou remover pessoas.</p>'}
+  ${S.superadmin ? `<div class="card"><h2>Outras famílias <span class="badge">${outras.length}</span></h2>
+    <p class="hint" style="margin-top:0">Como dono do app, você cria famílias e cadastra o administrador de cada uma. Você não vê as listas nem as compras delas.</p>
+    ${outras.map(f => { const us = S.todosUsuarios.filter(u => u.familia_id === f.id); return `<details><summary>${esc(f.nome)} (${us.length})</summary>
+      ${us.map(u => `<div class="it"><span class="nm">${esc(u.nome || u.email.split('@')[0])}${u.admin?' <span class="badge">admin</span>':''}<span class="by">${esc(u.email)}</span></span><button class="lnk" data-del="${esc(u.email)}">Remover</button></div>`).join('') || '<p class="hint">Nenhuma pessoa nesta família.</p>'}
+      <form data-addfam="${f.id}" style="margin-top:8px"><label for="fa${f.id}">Adicionar administradores (e-mails)</label>${campoEmails('fa'+f.id)}
+      <div class="grid2" style="margin-top:8px"><button type="button" data-delfam="${f.id}" style="color:var(--red)">Excluir família</button><button class="pri" type="submit">Adicionar</button></div></form></details>`; }).join('') || '<p class="hint">Nenhuma outra família ainda.</p>'}
+  </div>
+  <div class="card"><h2>Nova família</h2><form id="ff">
+    <label for="fn1">Nome da família</label><input id="fn1" required maxlength="60" placeholder="Ex.: Família Silva">
+    <label for="fe1">E-mail(s) do administrador da família</label>${campoEmails('fe1')}
+    <p class="err" id="ferr"></p><button class="pri" type="submit">Criar família</button>
+    <p class="hint">O administrador entra pelo <b>Primeiro acesso</b> e depois inclui as outras pessoas da família.</p></form></div>` : ''}`;
+  app.querySelectorAll('[data-del]').forEach(el => el.onclick = () => confirmar('Remover acesso?', el.dataset.del + ' não poderá mais ver nem alterar a lista da família.', 'Remover', async () => { await q(sb.from('compras_usuarios').delete().eq('email', el.dataset.del)); await recarregarUsuarios(); render(); }));
   const f = $('#fu'); if (f) f.onsubmit = async ev => { ev.preventDefault();
-    const emails = [...new Set($('#ue').value.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
-    const ruins = emails.filter(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+    const emails = lerEmails($('#ue').value), ruins = emailsRuins(emails);
     if (ruins.length) { $('#uerr').textContent = 'E-mail inválido: ' + ruins.join(', '); return; }
-    try { await q(sb.from('compras_usuarios').upsert(emails.map(email => ({ email, admin: $('#ua').checked })), { onConflict:'email', ignoreDuplicates:true }));
-      S.usuarios = await q(sb.from('compras_usuarios').select('*').order('nome')); toast(emails.length + ' usuário(s) adicionado(s).'); render();
-    } catch(e){ falha(e); }
+    try { await incluirUsuarios(emails, S.familia.id, $('#ua').checked); render(); } catch(e){ falha(e); }
+  };
+  app.querySelectorAll('[data-addfam]').forEach(fm => fm.onsubmit = async ev => { ev.preventDefault();
+    const id = +fm.dataset.addfam, emails = lerEmails($('#fa'+id).value), ruins = emailsRuins(emails);
+    if (ruins.length) { toast('E-mail inválido: ' + ruins.join(', ')); return; }
+    try { await incluirUsuarios(emails, id, true); render(); } catch(e){ falha(e); }
+  });
+  app.querySelectorAll('[data-delfam]').forEach(b => b.onclick = () => { const fam = S.familias.find(x => x.id === +b.dataset.delfam);
+    confirmar('Excluir ' + fam.nome + '?', 'Apaga a família, o acesso das pessoas dela, a lista, as compras, o histórico e os itens que ela cadastrou. Não dá para desfazer.', 'Excluir família', async () => {
+      await q(sb.from('compras_familias').delete().eq('id', fam.id)); await recarregarUsuarios(); toast(fam.nome + ' excluída.'); render(); }); });
+  const ff = $('#ff'); if (ff) ff.onsubmit = async ev => { ev.preventDefault();
+    const nome = $('#fn1').value.trim().replace(/\s+/g,' '), emails = lerEmails($('#fe1').value), ruins = emailsRuins(emails);
+    if (!nome) { $('#ferr').textContent = 'Digite o nome da família.'; return; }
+    if (ruins.length) { $('#ferr').textContent = 'E-mail inválido: ' + ruins.join(', '); return; }
+    if (S.familias.some(x => x.nome.toLowerCase() === nome.toLowerCase())) { $('#ferr').textContent = 'Já existe uma família com esse nome.'; return; }
+    try { const [fam] = await q(sb.from('compras_familias').insert({ nome }).select()); await incluirUsuarios(emails, fam.id, true); render(); } catch(e){ falha(e); }
   };
 }
 
@@ -452,8 +501,7 @@ async function iniciar(){
   if (error || !ok) { msgPendente = 'O e-mail ' + S.email + ' não está autorizado. Peça a um administrador para incluí-lo.'; await sb.auth.signOut(); return; }
   try {
     await carregarBase(); await carregarLista(); if (S.tab === 'historico') await carregarHist();
-    S.admin = !!S.usuarios.find(u => u.email === S.email)?.admin;
-    $('#who').textContent = nomeEmail(S.email); $('#sair').hidden = false; $('#nav').hidden = false;
+    $('#who').textContent = nomeEmail(S.email) + (S.familia ? ' · ' + S.familia.nome : ''); $('#sair').hidden = false; $('#nav').hidden = false;
     render();
   } catch(e){ falha(e); }
 }

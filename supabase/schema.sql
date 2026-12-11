@@ -1,11 +1,24 @@
 -- App Lista de Compras de Mercado: esquema (tabelas com prefixo compras_)
+-- Várias famílias usam o mesmo banco; cada uma só enxerga os próprios dados (RLS por familia_id).
+-- Para atualizar um banco criado com a versão anterior, rode supabase/migracao_familias.sql.
 
+create table if not exists public.compras_familias (
+  id bigserial primary key,
+  nome text not null,
+  criado_em timestamptz not null default now()
+);
+create unique index if not exists compras_familias_nome_uk on public.compras_familias (lower(nome));
+
+-- superadmin = dono do app (cria famílias); admin = gerencia os usuários da própria família
 create table if not exists public.compras_usuarios (
   email text primary key check (email = lower(email)),
   nome text,
   admin boolean not null default false,
+  superadmin boolean not null default false,
+  familia_id bigint not null references public.compras_familias(id) on delete cascade,
   criado_em timestamptz not null default now()
 );
+create index if not exists compras_usuarios_familia_idx on public.compras_usuarios (familia_id);
 
 create or replace function public.compras_autorizado()
 returns boolean language sql stable security definer set search_path = public as $$
@@ -19,54 +32,81 @@ returns boolean language sql stable security definer set search_path = public as
                  where email = lower(coalesce(auth.jwt()->>'email','')) and admin);
 $$;
 
+create or replace function public.compras_superadmin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.compras_usuarios
+                 where email = lower(coalesce(auth.jwt()->>'email','')) and superadmin);
+$$;
+
+create or replace function public.compras_familia()
+returns bigint language sql stable security definer set search_path = public as $$
+  select familia_id from public.compras_usuarios
+  where email = lower(coalesce(auth.jwt()->>'email',''));
+$$;
+
+alter table public.compras_usuarios alter column familia_id set default public.compras_familia();
+
 create table if not exists public.compras_categorias (
   id serial primary key,
   nome text not null unique,
   ordem int not null default 100
 );
 
+-- Itens padrão (familia_id nulo) são de todas as famílias; os criados por uma família são só dela
 create table if not exists public.compras_itens (
   id bigserial primary key,
   nome text not null,
   categoria_id int not null references public.compras_categorias(id),
   padrao boolean not null default false,
+  familia_id bigint references public.compras_familias(id) on delete cascade default public.compras_familia(),
   criado_por text default lower(auth.jwt()->>'email'),
-  criado_em timestamptz not null default now()
+  criado_em timestamptz not null default now(),
+  constraint compras_itens_padrao_ck check (padrao = (familia_id is null))
 );
-create unique index if not exists compras_itens_nome_uk on public.compras_itens (lower(nome));
+create unique index if not exists compras_itens_nome_uk on public.compras_itens (coalesce(familia_id, 0), lower(nome));
+create index if not exists compras_itens_cat_idx on public.compras_itens (categoria_id);
+create index if not exists compras_itens_familia_idx on public.compras_itens (familia_id);
 
 create table if not exists public.compras_mercados (
   id bigserial primary key,
   nome text not null,
+  familia_id bigint not null references public.compras_familias(id) on delete cascade default public.compras_familia(),
   criado_em timestamptz not null default now()
 );
-create unique index if not exists compras_mercados_nome_uk on public.compras_mercados (lower(nome));
+create unique index if not exists compras_mercados_nome_uk on public.compras_mercados (familia_id, lower(nome));
 
--- Lista compartilhada do que precisa ser comprado
+-- Lista de cada família do que precisa ser comprado
 create table if not exists public.compras_lista (
   id bigserial primary key,
-  item_id bigint not null unique references public.compras_itens(id) on delete cascade,
+  item_id bigint not null references public.compras_itens(id) on delete cascade,
+  familia_id bigint not null references public.compras_familias(id) on delete cascade default public.compras_familia(),
   quantidade text,
   adicionado_por text default lower(auth.jwt()->>'email'),
-  adicionado_em timestamptz not null default now()
+  adicionado_em timestamptz not null default now(),
+  constraint compras_lista_familia_item_key unique (familia_id, item_id)
 );
 
 -- Cada ida ao mercado
 create table if not exists public.compras_compras (
   id bigserial primary key,
+  familia_id bigint not null references public.compras_familias(id) on delete cascade default public.compras_familia(),
   data date not null,
   mercado text not null,
   status text not null default 'em_andamento' check (status in ('em_andamento','finalizada')),
   iniciado_por text not null default lower(auth.jwt()->>'email'),
   criado_em timestamptz not null default now(),
-  finalizada_em timestamptz
+  finalizada_em timestamptz,
+  constraint compras_compras_id_familia_key unique (id, familia_id)
 );
 create index if not exists compras_compras_data_idx on public.compras_compras (data);
+create index if not exists compras_compras_familia_idx on public.compras_compras (familia_id, data);
 
 -- Itens de cada compra (comprado = foi para o carrinho; false = não encontrado/não comprado)
+-- A FK (compra_id, familia_id) garante que o item é da mesma família da compra
 create table if not exists public.compras_compra_itens (
   id bigserial primary key,
   compra_id bigint not null references public.compras_compras(id) on delete cascade,
+  familia_id bigint not null default public.compras_familia(),
   item_id bigint references public.compras_itens(id) on delete set null,
   nome_item text not null,
   categoria text,
@@ -74,10 +114,14 @@ create table if not exists public.compras_compra_itens (
   comprado boolean not null default true,
   marcado_por text default lower(auth.jwt()->>'email'),
   marcado_em timestamptz not null default now(),
-  unique (compra_id, item_id)
+  unique (compra_id, item_id),
+  constraint compras_compra_itens_compra_familia_fk foreign key (compra_id, familia_id)
+    references public.compras_compras(id, familia_id) on delete cascade
 );
+create index if not exists compras_compra_itens_item_idx on public.compras_compra_itens (item_id);
 
--- RLS: só e-mails cadastrados em compras_usuarios acessam
+-- RLS: só e-mails cadastrados acessam, e cada família só vê o que é dela
+alter table public.compras_familias enable row level security;
 alter table public.compras_usuarios enable row level security;
 alter table public.compras_categorias enable row level security;
 alter table public.compras_itens enable row level security;
@@ -86,23 +130,67 @@ alter table public.compras_lista enable row level security;
 alter table public.compras_compras enable row level security;
 alter table public.compras_compra_itens enable row level security;
 
-create policy compras_usuarios_sel on public.compras_usuarios for select to authenticated using (public.compras_autorizado());
-create policy compras_usuarios_ins on public.compras_usuarios for insert to authenticated with check (public.compras_admin());
-create policy compras_usuarios_upd on public.compras_usuarios for update to authenticated using (public.compras_admin()) with check (public.compras_admin());
-create policy compras_usuarios_del on public.compras_usuarios for delete to authenticated using (public.compras_admin());
+create policy compras_categorias_sel on public.compras_categorias for select to authenticated using ((select public.compras_autorizado()));
+create policy compras_familias_sel on public.compras_familias for select to authenticated
+  using (id = (select public.compras_familia()) or (select public.compras_superadmin()));
+create policy compras_familias_ins on public.compras_familias for insert to authenticated
+  with check ((select public.compras_superadmin()));
+create policy compras_familias_upd on public.compras_familias for update to authenticated
+  using ((id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()))
+  with check ((id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()));
+create policy compras_familias_del on public.compras_familias for delete to authenticated
+  using ((select public.compras_superadmin()) and id <> (select public.compras_familia()));
 
-create policy compras_categorias_sel on public.compras_categorias for select to authenticated using (public.compras_autorizado());
+create policy compras_usuarios_sel on public.compras_usuarios for select to authenticated
+  using (familia_id = (select public.compras_familia()) or (select public.compras_superadmin()));
+create policy compras_usuarios_ins on public.compras_usuarios for insert to authenticated
+  with check (((familia_id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()))
+              and (not superadmin or (select public.compras_superadmin())));
+create policy compras_usuarios_upd on public.compras_usuarios for update to authenticated
+  using ((familia_id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()))
+  with check (((familia_id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()))
+              and (not superadmin or (select public.compras_superadmin())));
+create policy compras_usuarios_del on public.compras_usuarios for delete to authenticated
+  using ((familia_id = (select public.compras_familia()) and (select public.compras_admin()) and not superadmin) or (select public.compras_superadmin()));
 
-create policy compras_itens_all on public.compras_itens for all to authenticated using (public.compras_autorizado()) with check (public.compras_autorizado());
-create policy compras_mercados_all on public.compras_mercados for all to authenticated using (public.compras_autorizado()) with check (public.compras_autorizado());
-create policy compras_lista_all on public.compras_lista for all to authenticated using (public.compras_autorizado()) with check (public.compras_autorizado());
-create policy compras_compras_all on public.compras_compras for all to authenticated using (public.compras_autorizado()) with check (public.compras_autorizado());
-create policy compras_compra_itens_all on public.compras_compra_itens for all to authenticated using (public.compras_autorizado()) with check (public.compras_autorizado());
+-- Itens: vê os padrão + os da família; altera só os da família (padrão, só o superadmin)
+create policy compras_itens_sel on public.compras_itens for select to authenticated
+  using ((select public.compras_autorizado()) and (familia_id is null or familia_id = (select public.compras_familia())));
+create policy compras_itens_ins on public.compras_itens for insert to authenticated
+  with check (familia_id = (select public.compras_familia()) or (familia_id is null and (select public.compras_superadmin())));
+create policy compras_itens_upd on public.compras_itens for update to authenticated
+  using (familia_id = (select public.compras_familia()) or (familia_id is null and (select public.compras_superadmin())))
+  with check (familia_id = (select public.compras_familia()) or (familia_id is null and (select public.compras_superadmin())));
+create policy compras_itens_del on public.compras_itens for delete to authenticated
+  using (familia_id = (select public.compras_familia()) or (familia_id is null and (select public.compras_superadmin())));
+
+create policy compras_mercados_all on public.compras_mercados for all to authenticated
+  using (familia_id = (select public.compras_familia()))
+  with check (familia_id = (select public.compras_familia()));
+
+-- Lista: só itens que a família enxerga (padrão ou dela)
+create policy compras_lista_all on public.compras_lista for all to authenticated
+  using (familia_id = (select public.compras_familia()))
+  with check (familia_id = (select public.compras_familia())
+              and exists (select 1 from public.compras_itens i where i.id = item_id));
+
+create policy compras_compras_all on public.compras_compras for all to authenticated
+  using (familia_id = (select public.compras_familia()))
+  with check (familia_id = (select public.compras_familia()));
+
+create policy compras_compra_itens_all on public.compras_compra_itens for all to authenticated
+  using (familia_id = (select public.compras_familia()))
+  with check (familia_id = (select public.compras_familia())
+              and (item_id is null or exists (select 1 from public.compras_itens i where i.id = item_id)));
 
 revoke execute on function public.compras_autorizado() from public, anon;
 revoke execute on function public.compras_admin() from public, anon;
+revoke execute on function public.compras_superadmin() from public, anon;
+revoke execute on function public.compras_familia() from public, anon;
 grant execute on function public.compras_autorizado() to authenticated;
 grant execute on function public.compras_admin() to authenticated;
+grant execute on function public.compras_superadmin() to authenticated;
+grant execute on function public.compras_familia() to authenticated;
 
 -- Limpeza automática: apaga compras com mais de 12 meses
 create or replace function public.compras_limpar_antigas()

@@ -150,4 +150,8 @@ insert into public.compras_itens (nome, categoria_id, padrao, criado_por) values
 ('Fósforo', (select id from public.compras_categorias where nome='Utilidades do Lar'), true, null),
 ('Vela', (select id from public.compras_categorias where nome='Utilidades do Lar'), true, null)
 on conflict do nothing;
-insert into public.compras_usuarios (email, nome, admin) values ('luciano_kumagai@hotmail.com','Luciano',true), ('luizkumagai@hotmail.com','Luiz',false) on conflict do nothing;
+insert into public.compras_familias (nome) values ('Família Kumagai') on conflict do nothing;
+insert into public.compras_usuarios (email, nome, admin, superadmin, familia_id) values
+('luciano_kumagai@hotmail.com','Luciano',true,true,(select id from public.compras_familias where nome='Família Kumagai')),
+('luizkumagai@hotmail.com','Luiz',false,false,(select id from public.compras_familias where nome='Família Kumagai'))
+on conflict do nothing;
