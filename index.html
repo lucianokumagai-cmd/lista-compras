@@ -253,7 +253,7 @@ async function carregarLista(){
   S.carrinho = S.compra ? await q(sb.from('compras_compra_itens').select('*').eq('compra_id', S.compra.id)) : [];
 }
 async function carregarHist(){
-  S.hist = await q(sb.from('compras_compras').select('*, compras_compra_itens(nome_item,categoria,quantidade,comprado)').eq('status','finalizada').order('data',{ascending:false}));
+  S.hist = await q(sb.from('compras_compras').select('*, compras_compra_itens!compras_compra_itens_compra_familia_fk(nome_item,categoria,quantidade,comprado)').eq('status','finalizada').order('data',{ascending:false}));
 }
 const item = id => S.itens.find(i => i.id === id);
 const catNome = id => S.cats.find(c => c.id === id)?.nome || 'Outros';
