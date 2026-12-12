@@ -26,6 +26,16 @@
    LAYOUT: uma coluna de até 720px, abas fixas embaixo no celular */
 :root{color-scheme:light dark;--bg:light-dark(#f4f1e8,#121812);--paper:light-dark(#fff,#1b231c);--ink:light-dark(#1b2119,#ecf0e6);--mute:light-dark(#5f6a5c,#a4ae9f);--line:light-dark(#e3dfd2,#2c372d);--green:light-dark(#1d4d2e,#7fc795);--green-ink:light-dark(#fff,#0f1a11);--tag:#f2b705;--red:light-dark(#b3261e,#ff8a80)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* Paletas de cores escolhidas na aba Conta (a verde é a padrão) */
+:root[data-paleta=azul]{--bg:light-dark(#eef2f7,#10151c);--paper:light-dark(#fff,#18202a);--ink:light-dark(#172030,#e6ecf3);--mute:light-dark(#586579,#9eabbb);--line:light-dark(#dbe2ec,#2a3442);--green:light-dark(#1f4e8c,#8fb8f0);--green-ink:light-dark(#fff,#0d1520)}
+:root[data-paleta=uva]{--bg:light-dark(#f4f0f7,#151119);--paper:light-dark(#fff,#1f1925);--ink:light-dark(#221a2a,#efe8f3);--mute:light-dark(#675b70,#ab9fb5);--line:light-dark(#e4dcea,#342b3c);--green:light-dark(#5b2d82,#c39be6);--green-ink:light-dark(#fff,#170f1e)}
+:root[data-paleta=tomate]{--bg:light-dark(#f8f1ec,#1a1311);--paper:light-dark(#fff,#241b18);--ink:light-dark(#2a1c17,#f3e9e4);--mute:light-dark(#6e5d55,#b5a39b);--line:light-dark(#eadfd7,#3a2d28);--green:light-dark(#a63d1f,#f4a184);--green-ink:light-dark(#fff,#1e110c)}
+:root[data-paleta=goiaba]{--bg:light-dark(#f8eff3,#1a1115);--paper:light-dark(#fff,#241a1f);--ink:light-dark(#2a1820,#f3e7ed);--mute:light-dark(#6f5862,#b59fa9);--line:light-dark(#ecdbe2,#3b2a32);--green:light-dark(#a3245f,#f29bc4);--green-ink:light-dark(#fff,#1e0f16)}
+:root[data-paleta=grafite]{--bg:light-dark(#f2f2f0,#121212);--paper:light-dark(#fff,#1c1c1c);--ink:light-dark(#1c1c1c,#ededed);--mute:light-dark(#616161,#a8a8a8);--line:light-dark(#e0e0dc,#2e2e2e);--green:light-dark(#2f3437,#cfd4d8);--green-ink:light-dark(#fff,#121212)}
+.cores{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:10px}
+.cores button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;font-weight:400;font-size:14px}
+.cores button i{width:34px;height:34px;border-radius:50%;border:3px solid var(--paper);box-shadow:0 0 0 1px var(--line)}
+.cores button[aria-pressed=true]{border:2px solid var(--green);font-weight:700}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;-webkit-tap-highlight-color:transparent;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
 header{background:var(--green);color:var(--green-ink);padding:calc(18px + env(safe-area-inset-top)) max(5vw,16px,env(safe-area-inset-right)) 22px max(5vw,16px,env(safe-area-inset-left))}
@@ -75,6 +85,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 [hidden]{display:none!important}
 @media(max-width:480px){.grid2{grid-template-columns:minmax(0,1fr)}h1{font-size:24px}}
 </style>
+<script>/* aplica a paleta salva antes de desenhar a tela */try{const d=document.documentElement,p=localStorage.getItem('lc_paleta'),t=localStorage.getItem('lc_tema');if(p&&p!=='verde')d.dataset.paleta=p;if(t==='light'||t==='dark')d.dataset.theme=t;}catch{}</script>
 </head>
 <body>
 <header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
@@ -88,7 +99,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 {
 const SUPABASE_URL = "https://kjmrfpnvjrzxkhmiovzs.supabase.co";
 const SUPABASE_KEY = "sb_publishable_9sDBf3GenTcHISZV2KIzLw_7FPCYFBL";
-const VERSAO = '2026-12-12a';
+const VERSAO = '2026-12-12b';
 const RECUPERACAO = /type=recovery/.test(location.hash + location.search);
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = s => document.querySelector(s);
@@ -165,9 +176,33 @@ function telaNovaSenha(){
 function renderConta(){
   const f = formSenha('Alterar minha senha', '', () => render());
   app.innerHTML = `<div class="card"><h2>Minha conta</h2><p style="margin:0">${esc(nomeEmail(S.email))}</p><p class="hint" style="margin-top:2px">${esc(S.email)}${S.superadmin ? ' · dono do app' : S.admin ? ' · administrador' : ''}</p><p class="hint" style="margin-top:2px">Família: <b>${esc(S.familia?.nome)}</b></p></div>
-    ${cardInstalar()}${f.html}<button class="big" id="sair2">Sair do app</button>`;
-  f.ligar(); ligarInstalar(); $('#sair2').onclick = () => sb.auth.signOut();
+    ${cardCores()}${cardInstalar()}${f.html}<button class="big" id="sair2">Sair do app</button>`;
+  f.ligar(); ligarCores(); ligarInstalar(); $('#sair2').onclick = () => sb.auth.signOut();
 }
+
+// ---------- Cores do app (guardadas neste aparelho) ----------
+const PALETAS = [['verde','Verde folha','#1d4d2e'],['azul','Azul oceano','#1f4e8c'],['uva','Uva','#5b2d82'],['tomate','Tomate','#a63d1f'],['goiaba','Goiaba','#a3245f'],['grafite','Grafite','#2f3437']];
+const TEMAS = [['auto','Automático'],['light','Claro'],['dark','Escuro']];
+function aplicarCores(){
+  const d = document.documentElement, p = localGet('paleta') || 'verde', t = localGet('tema') || 'auto';
+  if (p === 'verde') delete d.dataset.paleta; else d.dataset.paleta = p;
+  if (t === 'auto') delete d.dataset.theme; else d.dataset.theme = t;
+  // Barra do navegador/celular acompanha a cor do topo do app
+  const cor = getComputedStyle($('header')).backgroundColor;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', cor);
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', aplicarCores);
+function cardCores(){
+  const p = localGet('paleta') || 'verde', t = localGet('tema') || 'auto';
+  return `<div class="card"><h2>Cores do app</h2><p class="hint" style="margin-top:0">Vale só para este aparelho. Os outros da família continuam com as cores que escolherem.</p>
+    <div class="cores" role="group" aria-label="Paleta de cores">${PALETAS.map(([k,n,c]) => `<button data-paleta="${k}" aria-pressed="${k===p}"><i style="background:${c}"></i>${n}</button>`).join('')}</div>
+    <label>Aparência</label><div class="tabs" role="group" aria-label="Aparência" style="margin:0">${TEMAS.map(([k,n]) => `<button data-tema="${k}" aria-selected="${k===t}">${n}</button>`).join('')}</div></div>`;
+}
+function ligarCores(){
+  app.querySelectorAll('[data-paleta]').forEach(b => b.onclick = () => { localSet('paleta', b.dataset.paleta); aplicarCores(); render(); });
+  app.querySelectorAll('[data-tema]').forEach(b => b.onclick = () => { localSet('tema', b.dataset.tema); aplicarCores(); render(); });
+}
+aplicarCores();
 
 // ---------- Instalar como app (PWA) ----------
 const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
