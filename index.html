@@ -2,9 +2,20 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1d4d2e">
+<meta name="description" content="Lista de compras de mercado compartilhada da família.">
 <title>Lista de Compras</title>
+<!-- App instalável (PWA): Android usa o manifest; iPhone/iPad usam as tags apple-* -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Compras">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -16,13 +27,13 @@
 :root{color-scheme:light dark;--bg:light-dark(#f4f1e8,#121812);--paper:light-dark(#fff,#1b231c);--ink:light-dark(#1b2119,#ecf0e6);--mute:light-dark(#5f6a5c,#a4ae9f);--line:light-dark(#e3dfd2,#2c372d);--green:light-dark(#1d4d2e,#7fc795);--green-ink:light-dark(#fff,#0f1a11);--tag:#f2b705;--red:light-dark(#b3261e,#ff8a80)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
-header{background:var(--green);color:var(--green-ink);padding:18px max(5vw,16px) 22px}
+body{margin:0;-webkit-tap-highlight-color:transparent;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--green);color:var(--green-ink);padding:calc(18px + env(safe-area-inset-top)) max(5vw,16px,env(safe-area-inset-right)) 22px max(5vw,16px,env(safe-area-inset-left))}
 header .row{max-width:720px;margin:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 h1{font-size:28px;line-height:1.05;margin:0;font-weight:800;flex:1}
 h2{font-size:20px;margin:0 0 12px}
 h3{font-size:13px;margin:18px 0 6px;color:var(--mute);font-weight:600}
-main{max-width:720px;margin:auto;padding:16px max(4vw,12px) 110px}
+main{max-width:720px;margin:auto;padding:16px max(4vw,12px) calc(110px + env(safe-area-inset-bottom))}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
 button,input,select{font:inherit;font-size:16px}
 input,select{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)}
@@ -60,7 +71,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--green)}
 .modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
 .modal .card{max-width:440px;width:100%}
-.toast{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:10;max-width:90vw}
+.toast{position:fixed;left:50%;bottom:calc(78px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:10;max-width:90vw}
 [hidden]{display:none!important}
 @media(max-width:480px){.grid2{grid-template-columns:minmax(0,1fr)}h1{font-size:24px}}
 </style>
@@ -77,7 +88,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 {
 const SUPABASE_URL = "https://kjmrfpnvjrzxkhmiovzs.supabase.co";
 const SUPABASE_KEY = "sb_publishable_9sDBf3GenTcHISZV2KIzLw_7FPCYFBL";
-const VERSAO = '2026-12-11a';
+const VERSAO = '2026-12-12a';
 const RECUPERACAO = /type=recovery/.test(location.hash + location.search);
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = s => document.querySelector(s);
@@ -154,8 +165,28 @@ function telaNovaSenha(){
 function renderConta(){
   const f = formSenha('Alterar minha senha', '', () => render());
   app.innerHTML = `<div class="card"><h2>Minha conta</h2><p style="margin:0">${esc(nomeEmail(S.email))}</p><p class="hint" style="margin-top:2px">${esc(S.email)}${S.superadmin ? ' · dono do app' : S.admin ? ' · administrador' : ''}</p><p class="hint" style="margin-top:2px">Família: <b>${esc(S.familia?.nome)}</b></p></div>
-    ${f.html}<button class="big" id="sair2">Sair do app</button>`;
-  f.ligar(); $('#sair2').onclick = () => sb.auth.signOut();
+    ${cardInstalar()}${f.html}<button class="big" id="sair2">Sair do app</button>`;
+  f.ligar(); ligarInstalar(); $('#sair2').onclick = () => sb.auth.signOut();
+}
+
+// ---------- Instalar como app (PWA) ----------
+const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let pedidoInstalar = null;
+window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); pedidoInstalar = ev; if (S.tab === 'conta' && S.email) render(); });
+window.addEventListener('appinstalled', () => { pedidoInstalar = null; toast('App instalado na tela inicial.'); if (S.tab === 'conta' && S.email) render(); });
+function cardInstalar(){
+  if (instalado()) return '';
+  const ol = 'style="margin:8px 0 0;padding-left:22px;line-height:1.7"';
+  if (IOS) return `<div class="card"><h2>Instalar no iPhone</h2><p class="hint" style="margin-top:0">Assim o app abre em tela cheia, direto do ícone, como os outros apps.</p>
+    <ol ${ol}><li>Abra este endereço no <b>Safari</b>.</li><li>Toque em <b>Compartilhar</b> (o quadrado com a seta para cima). Se não aparecer, toque em <b>⋯</b> primeiro.</li><li>Role e toque em <b>Adicionar à Tela de Início</b>.</li><li>Deixe <b>Abrir como App da Web</b> ligado e toque em <b>Adicionar</b>.</li></ol>
+    <p class="hint">No app instalado é preciso entrar com e-mail e senha uma vez.</p></div>`;
+  if (pedidoInstalar) return `<div class="card"><h2>Instalar no celular</h2><p class="hint" style="margin-top:0">Coloca o ícone na tela inicial e abre em tela cheia, como os outros apps.</p><button class="pri big" id="instalar">Instalar app</button></div>`;
+  return `<div class="card"><h2>Instalar no celular</h2><p class="hint" style="margin-top:0">No Android, abra no <b>Chrome</b>, toque no menu <b>⋮</b> e escolha <b>Adicionar à tela inicial</b> (ou <b>Instalar app</b>).</p></div>`;
+}
+function ligarInstalar(){
+  const b = $('#instalar'); if (!b) return;
+  b.onclick = async () => { const p = pedidoInstalar; pedidoInstalar = null; p.prompt(); await p.userChoice.catch(() => {}); render(); };
 }
 
 // ---------- Dados ----------
@@ -498,13 +529,21 @@ async function iniciar(){
   if (!session) return telaLogin();
   S.email = session.user.email.toLowerCase();
   const { data: ok, error } = await sb.rpc('compras_autorizado');
+  if (error && semRede(error)) return telaSemRede();
   if (error || !ok) { msgPendente = 'O e-mail ' + S.email + ' não está autorizado. Peça a um administrador para incluí-lo.'; await sb.auth.signOut(); return; }
   try {
     await carregarBase(); await carregarLista(); if (S.tab === 'historico') await carregarHist();
     $('#who').textContent = nomeEmail(S.email) + (S.familia ? ' · ' + S.familia.nome : ''); $('#sair').hidden = false; $('#nav').hidden = false;
     render();
-  } catch(e){ falha(e); }
+  } catch(e){ if (semRede(e)) telaSemRede(); else falha(e); }
 }
+// Sem internet: não desloga; mostra aviso e tenta de novo quando a conexão voltar
+const semRede = e => !navigator.onLine || /fetch|network|load failed/i.test(e?.message || '');
+function telaSemRede(){
+  app.innerHTML = `<div class="card"><h2>Sem internet</h2><p class="hint" style="margin-top:0">A lista fica guardada no servidor para toda a família ver. Conecte-se ao Wi-Fi ou aos dados móveis para continuar.</p><button class="pri big" id="tentar">Tentar de novo</button></div>`;
+  $('#tentar').onclick = iniciar;
+}
+window.addEventListener('online', () => { if ($('#tentar')) iniciar(); });
 let recuperando = RECUPERACAO, emailAtivo = null;
 sb.auth.onAuthStateChange((ev, session) => {
   if (ev === 'PASSWORD_RECOVERY' || (recuperando && ev !== 'SIGNED_OUT')) { recuperando = false; emailAtivo = session?.user?.email || null; return setTimeout(telaNovaSenha, 0); }
@@ -521,7 +560,7 @@ async function checarVersao(){
     const v = (t.match(/const VERSAO = '([^']+)'/) || [])[1];
     if (v && v !== VERSAO && !$('#novaVersao')) {
       const b = document.createElement('button'); b.id = 'novaVersao'; b.className = 'pri';
-      b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:72px;z-index:8;box-shadow:0 4px 16px #0004';
+      b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom));z-index:8;box-shadow:0 4px 16px #0004';
       b.textContent = 'Nova versão do app. Toque para atualizar';
       b.onclick = () => location.replace(urlApp() + '?v=' + v);
       document.body.append(b);
@@ -529,6 +568,7 @@ async function checarVersao(){
   } catch {}
 }
 checarVersao(); setInterval(checarVersao, 5 * 60000);
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker:', e)));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checarVersao(); });
 // Atualiza a lista a cada 20 s para ver o que os outros adicionaram
 setInterval(async () => {

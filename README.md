@@ -11,3 +11,12 @@ App web (uma página, `index.html`) para a lista de compras compartilhada da fam
 - O catálogo padrão é comum a todas as famílias (só o dono do app altera); itens criados por uma família ficam só nela.
 
 Backend: Supabase (projeto "Lista de Compras", sa-east-1). Esquema em `supabase/` (`schema.sql` para banco novo; `migracao_familias.sql` para atualizar um banco da versão anterior; `testes/isolamento_familias.sql` testa o isolamento).
+
+## Instalar como app (PWA)
+
+O app pode ser instalado na tela inicial do celular e abre em tela cheia, como um app comum. As instruções também aparecem na aba **Conta** (somem quando o app já está instalado).
+
+- **Android (Chrome):** aba Conta → **Instalar app**, ou menu ⋮ → **Adicionar à tela inicial / Instalar app**.
+- **iPhone/iPad (Safari):** Compartilhar → **Adicionar à Tela de Início** → deixe **Abrir como App da Web** ligado → **Adicionar**. No app instalado é preciso entrar com e-mail e senha uma vez (o iOS separa o app do Safari).
+
+Arquivos: `manifest.webmanifest` (nome, cores e ícones), `icons/` (ícones, incluindo `apple-touch-icon.png` para o iOS) e `sw.js` (service worker). A página sempre busca a versão nova na rede e só usa a cópia guardada quando está sem internet; sem conexão o app abre e mostra o aviso "Sem internet" em vez de deslogar. Os dados (lista, compras) continuam só no Supabase.
