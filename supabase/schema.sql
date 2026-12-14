@@ -1,6 +1,7 @@
 -- App Lista de Compras de Mercado: esquema (tabelas com prefixo compras_)
 -- Várias famílias usam o mesmo banco; cada uma só enxerga os próprios dados (RLS por familia_id).
--- Para atualizar um banco criado com a versão anterior, rode supabase/migracao_familias.sql.
+-- Para atualizar um banco criado com uma versão anterior, rode as migrações em ordem:
+-- supabase/migracao_familias.sql e depois supabase/migracao_datas_especiais.sql.
 
 create table if not exists public.compras_familias (
   id bigserial primary key,
@@ -75,16 +76,35 @@ create table if not exists public.compras_mercados (
 );
 create unique index if not exists compras_mercados_nome_uk on public.compras_mercados (familia_id, lower(nome));
 
+-- Datas especiais da família (Natal, Páscoa, Aniversário...), cada uma com a própria lista
+create table if not exists public.compras_ocasioes (
+  id bigserial primary key,
+  familia_id bigint not null references public.compras_familias(id) on delete cascade default public.compras_familia(),
+  tipo text not null check (tipo in ('natal','ano_novo','pascoa','aniversario','confraternizacao','dia_das_maes','dia_dos_pais','festa_junina','churrasco','outro')),
+  nome text not null check (length(trim(nome)) between 1 and 80),
+  data_evento date not null,
+  criado_por text not null default lower(auth.jwt()->>'email'),
+  criado_em timestamptz not null default now(),
+  constraint compras_ocasioes_id_familia_key unique (id, familia_id)
+);
+create index if not exists compras_ocasioes_familia_idx on public.compras_ocasioes (familia_id, data_evento);
+create index if not exists compras_ocasioes_data_idx on public.compras_ocasioes (data_evento);
+
 -- Lista de cada família do que precisa ser comprado
+-- ocasiao_id nulo = lista do dia a dia; preenchido = lista daquela data especial (apagada junto com ela)
 create table if not exists public.compras_lista (
   id bigserial primary key,
   item_id bigint not null references public.compras_itens(id) on delete cascade,
   familia_id bigint not null references public.compras_familias(id) on delete cascade default public.compras_familia(),
+  ocasiao_id bigint,
   quantidade text,
   adicionado_por text default lower(auth.jwt()->>'email'),
   adicionado_em timestamptz not null default now(),
-  constraint compras_lista_familia_item_key unique (familia_id, item_id)
+  constraint compras_lista_familia_item_key unique nulls not distinct (familia_id, ocasiao_id, item_id),
+  constraint compras_lista_ocasiao_fk foreign key (ocasiao_id, familia_id)
+    references public.compras_ocasioes(id, familia_id) on delete cascade
 );
+create index if not exists compras_lista_ocasiao_idx on public.compras_lista (ocasiao_id);
 
 -- Cada ida ao mercado
 create table if not exists public.compras_compras (
@@ -96,8 +116,13 @@ create table if not exists public.compras_compras (
   iniciado_por text not null default lower(auth.jwt()->>'email'),
   criado_em timestamptz not null default now(),
   finalizada_em timestamptz,
-  constraint compras_compras_id_familia_key unique (id, familia_id)
+  ocasiao_id bigint,  -- compra feita para uma data especial (nulo = dia a dia)
+  ocasiao text,       -- nome da data especial, guardado para o histórico
+  constraint compras_compras_id_familia_key unique (id, familia_id),
+  constraint compras_compras_ocasiao_fk foreign key (ocasiao_id, familia_id)
+    references public.compras_ocasioes(id, familia_id) on delete set null (ocasiao_id)
 );
+create index if not exists compras_compras_ocasiao_idx on public.compras_compras (ocasiao_id);
 create index if not exists compras_compras_data_idx on public.compras_compras (data);
 create index if not exists compras_compras_familia_idx on public.compras_compras (familia_id, data);
 
@@ -126,6 +151,7 @@ alter table public.compras_usuarios enable row level security;
 alter table public.compras_categorias enable row level security;
 alter table public.compras_itens enable row level security;
 alter table public.compras_mercados enable row level security;
+alter table public.compras_ocasioes enable row level security;
 alter table public.compras_lista enable row level security;
 alter table public.compras_compras enable row level security;
 alter table public.compras_compra_itens enable row level security;
@@ -168,6 +194,10 @@ create policy compras_mercados_all on public.compras_mercados for all to authent
   using (familia_id = (select public.compras_familia()))
   with check (familia_id = (select public.compras_familia()));
 
+create policy compras_ocasioes_all on public.compras_ocasioes for all to authenticated
+  using (familia_id = (select public.compras_familia()))
+  with check (familia_id = (select public.compras_familia()));
+
 -- Lista: só itens que a família enxerga (padrão ou dela)
 create policy compras_lista_all on public.compras_lista for all to authenticated
   using (familia_id = (select public.compras_familia()))
@@ -192,10 +222,11 @@ grant execute on function public.compras_admin() to authenticated;
 grant execute on function public.compras_superadmin() to authenticated;
 grant execute on function public.compras_familia() to authenticated;
 
--- Limpeza automática: apaga compras com mais de 12 meses
+-- Limpeza automática: apaga compras com mais de 12 meses e datas especiais cujo evento foi há mais de 12 meses
 create or replace function public.compras_limpar_antigas()
 returns void language sql security definer set search_path = public as $$
   delete from public.compras_compras where data < (current_date - interval '12 months');
+  delete from public.compras_ocasioes where data_evento < (current_date - interval '12 months');
 $$;
 revoke execute on function public.compras_limpar_antigas() from public, anon, authenticated;
 

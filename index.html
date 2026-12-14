@@ -99,7 +99,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 {
 const SUPABASE_URL = "https://kjmrfpnvjrzxkhmiovzs.supabase.co";
 const SUPABASE_KEY = "sb_publishable_9sDBf3GenTcHISZV2KIzLw_7FPCYFBL";
-const VERSAO = '2026-12-12b';
+const VERSAO = '2026-12-14a';
 const RECUPERACAO = /type=recovery/.test(location.hash + location.search);
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = s => document.querySelector(s);
@@ -111,7 +111,7 @@ const nomeEmail = e => (S.usuarios.find(u => u.email === e)?.nome) || (e || '').
 function toast(msg){ const t = document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.append(t); setTimeout(()=>t.remove(), 2600); }
 function falha(e){ console.error(e); toast('Erro: ' + (e?.message || e)); }
 
-const S = { email:null, admin:false, superadmin:false, familia:null, familias:[], todosUsuarios:[], tab: localGet('tab') || 'lista', cats:[], itens:[], lista:[], mercados:[], usuarios:[], compra:null, carrinho:[], hist:[], busca:'', buscaCompra:'' };
+const S = { email:null, admin:false, superadmin:false, familia:null, familias:[], todosUsuarios:[], tab: localGet('tab') || 'lista', cats:[], itens:[], lista:[], mercados:[], usuarios:[], compra:null, carrinho:[], hist:[], busca:'', buscaCompra:'', todas:[], ocasioes:[], ocasiao: +localGet('ocasiao') || null };
 function localGet(k){ try { return localStorage.getItem('lc_'+k); } catch { return null; } }
 function localSet(k,v){ try { localStorage.setItem('lc_'+k, v); } catch {} }
 
@@ -247,7 +247,12 @@ async function recarregarUsuarios(){
 }
 const podeEditar = it => !!it && (it.familia_id != null || S.superadmin);
 async function carregarLista(){
-  S.lista = await q(sb.from('compras_lista').select('id,item_id,quantidade,adicionado_por,adicionado_em').order('adicionado_em'));
+  [S.todas, S.ocasioes] = await Promise.all([
+    q(sb.from('compras_lista').select('id,item_id,ocasiao_id,quantidade,adicionado_por,adicionado_em').order('adicionado_em')),
+    q(sb.from('compras_ocasioes').select('*').order('data_evento')),
+  ]);
+  if (S.ocasiao && !S.ocasioes.some(o => o.id === S.ocasiao)) escolherLista(null);
+  filtrarLista();
   const ativas = await q(sb.from('compras_compras').select('*').eq('status','em_andamento').eq('iniciado_por', S.email).order('criado_em',{ascending:false}).limit(1));
   S.compra = ativas[0] || null;
   S.carrinho = S.compra ? await q(sb.from('compras_compra_itens').select('*').eq('compra_id', S.compra.id)) : [];
@@ -256,6 +261,94 @@ async function carregarHist(){
   S.hist = await q(sb.from('compras_compras').select('*, compras_compra_itens!compras_compra_itens_compra_familia_fk(nome_item,categoria,quantidade,comprado)').eq('status','finalizada').order('data',{ascending:false}));
 }
 const item = id => S.itens.find(i => i.id === id);
+
+// ---------- Datas especiais ----------
+// Cada família tem a lista do dia a dia (ocasiao_id nulo) e uma lista para cada data especial.
+// Na aba Compra com uma compra aberta vale a lista daquela compra; no resto, a lista escolhida na aba Lista.
+const domingo = (ano, mes, n) => { const d = new Date(ano, mes, 1); d.setDate(1 + (7 - d.getDay()) % 7 + 7 * (n - 1)); return d; };
+function pascoa(ano){ // cálculo de Meeus/Jones/Butcher
+  const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  return new Date(ano, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
+}
+const iso = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0,10); };
+// Próxima data do evento (deste ano ou do próximo, se já passou)
+const proxima = fn => () => { const a = +hoje().slice(0,4); const d = iso(fn(a)); return d >= hoje() ? d : iso(fn(a + 1)); };
+const OCASIOES = [
+  ['natal', 'Natal', proxima(a => new Date(a, 11, 25))],
+  ['ano_novo', 'Ano Novo', proxima(a => new Date(a, 11, 31))],
+  ['pascoa', 'Páscoa', proxima(pascoa)],
+  ['aniversario', 'Aniversário', null],
+  ['confraternizacao', 'Confraternização', null],
+  ['dia_das_maes', 'Dia das Mães', proxima(a => domingo(a, 4, 2))],
+  ['dia_dos_pais', 'Dia dos Pais', proxima(a => domingo(a, 7, 2))],
+  ['festa_junina', 'Festa Junina', proxima(a => new Date(a, 5, 24))],
+  ['churrasco', 'Churrasco', null],
+  ['outro', 'Outra ocasião', null],
+];
+const tipoNome = t => OCASIOES.find(o => o[0] === t)?.[1] || 'Outra ocasião';
+const ocasiao = id => S.ocasioes.find(o => o.id === id);
+const listaAtiva = () => S.tab === 'compra' && S.compra ? (S.compra.ocasiao_id ?? null) : S.ocasiao;
+const nomeLista = id => id ? (ocasiao(id)?.nome || 'Data especial') : 'Dia a dia';
+const itensDe = id => S.todas.filter(l => (l.ocasiao_id ?? null) === id);
+function filtrarLista(){ S.lista = itensDe(listaAtiva()); }
+function escolherLista(id){ S.ocasiao = id; localSet('ocasiao', id || ''); }
+function faltam(data){
+  const n = Math.round((new Date(data + 'T12:00') - new Date(hoje() + 'T12:00')) / 864e5);
+  return n === 0 ? 'é hoje' : n === 1 ? 'é amanhã' : n > 1 ? `faltam ${n} dias` : n === -1 ? 'foi ontem' : `foi há ${-n} dias`;
+}
+function editarOcasiao(id){
+  const o = id ? ocasiao(id) : null;
+  const tipo0 = o?.tipo || 'natal';
+  $('#modal').innerHTML = `<div class="modal"><div class="card"><h2>${o ? 'Editar data especial' : 'Nova lista para data especial'}</h2><form id="fo2">
+    <label for="ot">Ocasião</label><select id="ot">${OCASIOES.map(([k,n]) => `<option value="${k}" ${k===tipo0?'selected':''}>${n}</option>`).join('')}</select>
+    <label for="onm">Nome da lista</label><input id="onm" required maxlength="80" autocomplete="off" value="${esc(o?.nome || tipoNome(tipo0))}">
+    <label for="od">Data prevista do evento</label><input id="od" type="date" required value="${esc(o?.data_evento || (OCASIOES.find(x => x[0]===tipo0)[2]?.() || ''))}">
+    <p class="err" id="oe2"></p><p class="hint">A lista fica separada da lista do dia a dia e todos da família podem incluir itens. Ela é apagada sozinha 12 meses depois do evento.</p>
+    <div class="grid2"><button type="button" id="ov2">Voltar</button><button class="pri" type="submit" id="os2">${o ? 'Salvar' : 'Criar lista'}</button></div></form></div></div>`;
+  const ot = $('#ot'), onm = $('#onm'), od = $('#od');
+  let ant = ot.value, datAnt = od.value;
+  // Ao trocar a ocasião, troca o nome e a data sugeridos (se a pessoa ainda não mudou)
+  ot.onchange = () => {
+    const nova = OCASIOES.find(x => x[0] === ot.value);
+    if (!onm.value.trim() || onm.value === tipoNome(ant)) onm.value = ot.value === 'outro' ? '' : ot.value === 'aniversario' ? 'Aniversário de ' : nova[1];
+    if (!od.value || od.value === datAnt) od.value = datAnt = nova[2]?.() || '';
+    ant = ot.value;
+    if (['aniversario','outro'].includes(ot.value)) { onm.focus(); onm.setSelectionRange(onm.value.length, onm.value.length); }
+  };
+  $('#ov2').onclick = () => $('#modal').innerHTML = '';
+  ot.focus();
+  $('#fo2').onsubmit = async ev => { ev.preventDefault();
+    const nome = onm.value.trim().replace(/\s+/g,' '), data_evento = od.value, tipo = ot.value;
+    if (!nome || nome === 'Aniversário de') { $('#oe2').textContent = tipo === 'aniversario' ? 'Diga de quem é o aniversário.' : 'Dê um nome para a lista.'; onm.focus(); return; }
+    if (!data_evento) { $('#oe2').textContent = 'Informe a data prevista do evento.'; return; }
+    $('#os2').disabled = true;
+    try {
+      if (o) { await q(sb.from('compras_ocasioes').update({ tipo, nome, data_evento }).eq('id', o.id)); Object.assign(o, { tipo, nome, data_evento }); }
+      else { const [row] = await q(sb.from('compras_ocasioes').insert({ tipo, nome, data_evento }).select()); S.ocasioes.push(row); escolherLista(row.id); }
+      S.ocasioes.sort((a,b) => a.data_evento.localeCompare(b.data_evento));
+      $('#modal').innerHTML = ''; toast(o ? 'Lista atualizada.' : '“' + nome + '” criada. Agora inclua os itens.'); render();
+    } catch(e){ $('#os2').disabled = false; falha(e); }
+  };
+}
+function cardListas(){
+  const o = ocasiao(S.ocasiao);
+  const chip = (id, txt, n) => `<button class="chip ${(S.ocasiao ?? null) === id ? 'in' : ''}" data-lista="${id ?? ''}" aria-pressed="${(S.ocasiao ?? null) === id}">${esc(txt)} <span style="opacity:.7">(${n})</span></button>`;
+  return `<div class="card"><h2 style="margin-bottom:0">Qual lista?</h2>
+    <div class="chips">${chip(null, 'Dia a dia', itensDe(null).length)}${S.ocasioes.map(x => chip(x.id, x.nome + ' · ' + fmtData(x.data_evento).slice(0,5), itensDe(x.id).length)).join('')}<button class="chip outros" id="novaOc">+ Data especial</button></div>
+    ${o ? `<div class="it" style="margin-top:12px;border-top:1px solid var(--line)"><span class="nm"><b>${esc(o.nome)}</b><span class="by">${o.nome === tipoNome(o.tipo) ? '' : esc(tipoNome(o.tipo)) + ' · '}${fmtData(o.data_evento)} · ${faltam(o.data_evento)}</span></span>
+      <button class="lnk" id="edOc">Editar</button><button class="lnk" id="rmOc" style="color:var(--red)">Excluir</button></div>` : ''}</div>`;
+}
+function ligarListas(){
+  app.querySelectorAll('[data-lista]').forEach(b => b.onclick = () => { escolherLista(+b.dataset.lista || null); S.busca = ''; render(); });
+  $('#novaOc').onclick = () => editarOcasiao(null);
+  const o = ocasiao(S.ocasiao); if (!o) return;
+  $('#edOc').onclick = () => editarOcasiao(o.id);
+  $('#rmOc').onclick = () => confirmar('Excluir “' + o.nome + '”?', 'Apaga esta lista e os ' + itensDe(o.id).length + ' itens dela. Compras já feitas para ela continuam no histórico. Não dá para desfazer.', 'Excluir lista', async () => {
+    await q(sb.from('compras_ocasioes').delete().eq('id', o.id));
+    S.ocasioes = S.ocasioes.filter(x => x.id !== o.id); S.todas = S.todas.filter(l => l.ocasiao_id !== o.id); escolherLista(null); toast('Lista excluída.'); render();
+  });
+}
 const catNome = id => S.cats.find(c => c.id === id)?.nome || 'Outros';
 function agrupar(rows, getCat){
   const g = new Map(); for (const c of S.cats) g.set(c.nome, []);
@@ -266,8 +359,8 @@ function agrupar(rows, getCat){
 // ---------- Ações ----------
 async function addNaLista(itemId){
   if (S.lista.some(l => l.item_id === itemId)) return;
-  const [row] = await q(sb.from('compras_lista').insert({ item_id: itemId }).select());
-  S.lista.push(row);
+  const [row] = await q(sb.from('compras_lista').insert({ item_id: itemId, ocasiao_id: listaAtiva() }).select());
+  S.todas.push(row); S.lista.push(row);
 }
 async function criarItem(nome, categoria_id){
   nome = nome.trim().replace(/\s+/g,' '); nome = nome.charAt(0).toUpperCase() + nome.slice(1);
@@ -368,12 +461,13 @@ function renderLista(){
   const visiveis = t ? S.lista.filter(l => semAcento(item(l.item_id)?.nome || '').includes(t)) : S.lista;
   const grupos = agrupar(visiveis, l => catNome(item(l.item_id)?.categoria_id));
   const naLista = new Set(S.lista.map(l => l.item_id));
-  app.innerHTML = `<div class="card">${painelAdicionar('l', S.busca, 'Procurar produto')}<p class="hint">Se não estiver na lista, toque para incluir. Se não existir, você pode cadastrar.</p></div>
-  <div class="card"><h2>Para comprar <span class="badge">${S.lista.length}</span></h2>
+  const oc = ocasiao(S.ocasiao);
+  app.innerHTML = `${cardListas()}<div class="card">${painelAdicionar('l', S.busca, 'Procurar produto')}<p class="hint">Se não estiver na lista, toque para incluir. Se não existir, você pode cadastrar.</p></div>
+  <div class="card"><h2>${oc ? 'Para ' + esc(oc.nome) : 'Para comprar'} <span class="badge">${S.lista.length}</span></h2>
     ${t && S.lista.length && !visiveis.length ? '<p class="hint">Nenhum item da lista corresponde à busca.</p>' : ''}
     ${visiveis.length ? grupos.map(([c, rows]) => `<h3>${esc(c)}</h3>${rows.map(l => `<div class="it"><span class="nm">${esc(item(l.item_id)?.nome)}<span class="by">por ${esc(nomeEmail(l.adicionado_por))}</span></span>
       <input class="q" data-q="${l.id}" value="${esc(l.quantidade)}" placeholder="Qtd." aria-label="Quantidade">
-      ${podeEditar(item(l.item_id)) ? `<button class="lnk" data-ed="${l.item_id}" aria-label="Editar item">Editar</button>` : ''}<button class="lnk" data-rm="${l.id}" aria-label="Remover">✕</button></div>`).join('')}`).join('') : (t ? '' : '<p class="hint">A lista está vazia. Use a busca acima para incluir itens.</p>')}
+      ${podeEditar(item(l.item_id)) ? `<button class="lnk" data-ed="${l.item_id}" aria-label="Editar item">Editar</button>` : ''}<button class="lnk" data-rm="${l.id}" aria-label="Remover">✕</button></div>`).join('')}`).join('') : (t ? '' : `<p class="hint">${oc ? 'A lista de ' + esc(oc.nome) + ' está vazia. Use a busca acima ou o catálogo abaixo para incluir itens.' : 'A lista está vazia. Use a busca acima para incluir itens.'}</p>`)}
   </div>
   <div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="flex:1;margin:0">Catálogo por categoria</h2>
     <button id="modoEd" class="${modoEdicao?'pri':''}" aria-pressed="${modoEdicao}">${modoEdicao?'Concluir edição':'Mudar categorias'}</button></div>
@@ -382,11 +476,12 @@ function renderLista(){
   </div>`;
   const add = async id => { await addNaLista(id); S.busca=''; render(); $('#lb')?.focus(); };
   ligarPainel('l', 'busca', add);
+  ligarListas();
   app.querySelectorAll('details').forEach((d,i) => { if (localGet('cat'+i)==='1') d.open = true; d.ontoggle = () => localSet('cat'+i, d.open?'1':'0'); });
   $('#modoEd').onclick = () => { modoEdicao = !modoEdicao; render(); };
   app.querySelectorAll('[data-ed]').forEach(el => el.onclick = () => editarItem(+el.dataset.ed));
-  app.querySelectorAll('[data-rm]').forEach(el => el.onclick = async () => { try { await q(sb.from('compras_lista').delete().eq('id', +el.dataset.rm)); S.lista = S.lista.filter(l => l.id !== +el.dataset.rm); render(); } catch(e){ falha(e); } });
-  app.querySelectorAll('[data-q]').forEach(el => el.onchange = async () => { try { await q(sb.from('compras_lista').update({ quantidade: el.value.trim() || null }).eq('id', +el.dataset.q)); const l = S.lista.find(x => x.id === +el.dataset.q); if (l) l.quantidade = el.value.trim(); } catch(e){ falha(e); } });
+  app.querySelectorAll('[data-rm]').forEach(el => el.onclick = async () => { try { await q(sb.from('compras_lista').delete().eq('id', +el.dataset.rm)); S.todas = S.todas.filter(l => l.id !== +el.dataset.rm); render(); } catch(e){ falha(e); } });
+  app.querySelectorAll('[data-q]').forEach(el => el.onchange = async () => { try { await q(sb.from('compras_lista').update({ quantidade: el.value.trim() || null }).eq('id', +el.dataset.q)); const l = S.todas.find(x => x.id === +el.dataset.q); if (l) l.quantidade = el.value.trim(); } catch(e){ falha(e); } });
 }
 
 // ---------- Aba Compra ----------
@@ -399,18 +494,21 @@ function renderCompra(){
         <div class="grid2"><div><label for="dt">Data da compra</label><input id="dt" type="date" value="${hoje()}" required ${compraAberta?'':'disabled'}></div>
         <div><label for="mk">Mercado</label><input id="mk" list="mks" placeholder="Nome do mercado" required ${compraAberta?'':'disabled'} value="${esc(localGet('ultimoMercado')||'')}">
         <datalist id="mks">${S.mercados.map(m=>`<option value="${esc(m.nome)}">`).join('')}</datalist></div></div>
+        ${S.ocasioes.length ? `<label for="ls">Qual lista?</label><select id="ls" ${compraAberta?'':'disabled'}><option value="">Dia a dia (${itensDe(null).length})</option>${S.ocasioes.map(o => `<option value="${o.id}" ${o.id===S.ocasiao?'selected':''}>${esc(o.nome)} · ${fmtData(o.data_evento)} (${itensDe(o.id).length})</option>`).join('')}</select>` : ''}
         <p class="err" id="ce"></p>
         <div class="grid2"><button type="button" id="cc">Voltar</button><button class="pri" type="submit">Abrir a lista</button></div>
       </form>
-      <p class="hint">${S.lista.length} ${S.lista.length===1?'item':'itens'} na lista para comprar.</p></div>`;
+      <p class="hint">${S.lista.length} ${S.lista.length===1?'item':'itens'} na lista ${S.ocasiao ? 'de ' + esc(nomeLista(S.ocasiao)) : 'do dia a dia'}.</p></div>`;
     $('#ini').onclick = () => { compraAberta = true; render(); $('#mk').focus(); };
     $('#cc').onclick = () => { compraAberta = false; render(); };
+    const ls = $('#ls'); if (ls) ls.onchange = () => { escolherLista(+ls.value || null); const mk = $('#mk').value, dt = $('#dt').value; render(); $('#mk').value = mk; $('#dt').value = dt; };
     $('#fc').onsubmit = async ev => { ev.preventDefault();
       const data = $('#dt').value, mercado = $('#mk').value.trim().replace(/\s+/g,' ');
       if (!data || !mercado) { $('#ce').textContent = 'Informe a data e o mercado.'; return; }
       try {
         if (!S.mercados.some(m => m.nome.toLowerCase() === mercado.toLowerCase())) { const [m] = await q(sb.from('compras_mercados').insert({ nome: mercado }).select()); S.mercados.push(m); }
-        const [c] = await q(sb.from('compras_compras').insert({ data, mercado }).select());
+        const oid = S.ocasiao && ocasiao(S.ocasiao) ? S.ocasiao : null;
+        const [c] = await q(sb.from('compras_compras').insert({ data, mercado, ocasiao_id: oid, ocasiao: oid ? ocasiao(oid).nome : null }).select());
         localSet('ultimoMercado', mercado); S.compra = c; S.carrinho = []; compraAberta = false; render();
       } catch(e){ falha(e); }
     };
@@ -419,7 +517,7 @@ function renderCompra(){
   const marcados = new Set(S.carrinho.filter(c => c.comprado).map(c => c.item_id));
   const total = S.lista.length, feitos = S.lista.filter(l => marcados.has(l.item_id)).length;
   const grupos = agrupar(S.lista, l => catNome(item(l.item_id)?.categoria_id));
-  app.innerHTML = `<div class="card"><h2>${esc(S.compra.mercado)} · ${fmtData(S.compra.data)}</h2>
+  app.innerHTML = `<div class="card">${S.compra.ocasiao ? `<span class="badge">${esc(S.compra.ocasiao)}</span>` : ''}<h2>${esc(S.compra.mercado)} · ${fmtData(S.compra.data)}</h2>
     <p class="hint" style="margin:0">${feitos} de ${total} no carrinho</p><div class="bar"><i style="width:${total?Math.round(feitos/total*100):0}%"></i></div>
     ${grupos.map(([c, rows]) => `<h3>${esc(c)}</h3>${rows.map(l => { const on = marcados.has(l.item_id); return `<label class="chk ${on?'on':''}"><input type="checkbox" data-ck="${l.item_id}" ${on?'checked':''}><span class="nm">${esc(item(l.item_id)?.nome)}${l.quantidade?` <span class="by" style="display:inline">· ${esc(l.quantidade)}</span>`:''}</span></label>`; }).join('')}`).join('') || '<p class="hint">A lista está vazia. Adicione abaixo o que for comprando.</p>'}
   </div>
@@ -452,7 +550,8 @@ function finalizar(){
   $('#mok').onclick = async () => { $('#mok').disabled = true;
     try {
       if (nao.length && $('#regnao')?.checked) await q(sb.from('compras_compra_itens').insert(nao.map(l => { const it = item(l.item_id); return { compra_id:S.compra.id, item_id:l.item_id, nome_item:it.nome, categoria:catNome(it.categoria_id), quantidade:l.quantidade||null, comprado:false }; })));
-      if (marcados.size) await q(sb.from('compras_lista').delete().in('item_id', [...marcados]));
+      const sair = S.lista.filter(l => marcados.has(l.item_id)).map(l => l.id);
+      if (sair.length) await q(sb.from('compras_lista').delete().in('id', sair));
       await q(sb.from('compras_compras').update({ status:'finalizada', finalizada_em:new Date().toISOString() }).eq('id', S.compra.id));
       $('#modal').innerHTML = ''; toast('Compra finalizada.'); S.compra = null; S.carrinho = []; await carregarLista(); render();
     } catch(e){ $('#mok').disabled = false; falha(e); }
@@ -473,7 +572,7 @@ function renderHist(){
     ${top.length ? top.map(([n,v]) => `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between"><span>${esc(n)}</span><span>${v}×</span></div><div class="bar"><i style="width:${Math.round(v/max*100)}%"></i></div></div>`).join('') : '<p class="hint">Nenhuma compra finalizada ainda.</p>'}</div>
   <div class="card"><h2>Compras <span class="badge">${S.hist.length}</span></h2>
     ${S.hist.map(c => { const sim = c.compras_compra_itens.filter(i=>i.comprado), nao = c.compras_compra_itens.filter(i=>!i.comprado);
-      return `<details><summary>${fmtData(c.data)} · ${esc(c.mercado)} · ${sim.length} ${sim.length===1?'item':'itens'}</summary>
+      return `<details><summary>${fmtData(c.data)} · ${esc(c.mercado)} · ${sim.length} ${sim.length===1?'item':'itens'}${c.ocasiao ? `&nbsp;<span class="badge">${esc(c.ocasiao)}</span>` : ''}</summary>
       <p class="hint" style="margin-top:0">Feita por ${esc(nomeEmail(c.iniciado_por))}</p>
       <div class="chips">${sim.map(i=>`<span class="chip" style="border:1px solid var(--line);display:inline-flex;align-items:center">${esc(i.nome_item)}${i.quantidade?' · '+esc(i.quantidade):''}</span>`).join('')}</div>
       ${nao.length?`<h3>Não comprados</h3><div class="chips">${nao.map(i=>`<span class="chip" style="border:1px dashed var(--line);display:inline-flex;align-items:center;color:var(--mute)">${esc(i.nome_item)}</span>`).join('')}</div>`:''}</details>`; }).join('')}
@@ -548,6 +647,7 @@ function renderUsuarios(){
 // ---------- Navegação ----------
 function render(){
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === S.tab));
+  filtrarLista();
   const cb = $('nav [data-tab=compra]'); cb.textContent = S.compra ? 'Compra •' : 'Compra';
   ({ lista:renderLista, compra:renderCompra, historico:renderHist, usuarios:renderUsuarios, conta:renderConta })[S.tab]();
 }

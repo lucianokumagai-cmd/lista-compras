@@ -26,11 +26,12 @@ Quero implantar, na minha própria conta, uma cópia do app **Lista de Compras d
 8. **Limpeza automática**: compras com mais de 12 meses são apagadas todo dia por `pg_cron` (função `compras_limpar_antigas`).
 9. **Usuários e famílias**: só e-mails da tabela `compras_usuarios` acessam os dados, e cada e-mail pertence a uma família (`compras_familias`). O dono do app (`superadmin`) cria famílias e cadastra o administrador de cada uma, sem ver as listas delas. Administradores da família adicionam vários e-mails de uma vez e removem acessos pela aba Família.
 10. **Login por e-mail e senha** com três abas: Entrar, Primeiro acesso (senha + repetir) e Esqueci a senha (envia link; ao voltar pelo link o app abre a tela "Criar nova senha"). A aba Conta permite alterar a senha e sair. Todo campo de senha tem botão "Ver".
+11. **Listas para datas especiais**: além da lista do dia a dia, a família cria listas para ocasiões (Natal, Ano Novo, Páscoa, Aniversário, Confraternização, Dia das Mães, Dia dos Pais, Festa Junina, Churrasco ou outra), com nome e data prevista do evento (tabela `compras_ocasioes`; `ocasiao_id` em `compras_lista` e `compras_compras`). Ao iniciar a compra escolhe-se a lista; o histórico mostra a ocasião. Ocasiões cujo evento foi há mais de 12 meses são apagadas pela limpeza automática.
 
 ## Arquitetura
 
 - **Frontend**: um único `index.html` com HTML, CSS e JavaScript puro, usando `@supabase/supabase-js@2` via CDN (jsdelivr). Sem build.
-- **Backend**: Supabase (Postgres + Auth). Tabelas com prefixo `compras_`: `familias`, `usuarios`, `categorias`, `itens`, `mercados`, `lista`, `compras`, `compra_itens`. Funções `compras_autorizado()`, `compras_admin()`, `compras_superadmin()` e `compras_familia()` (security definer) usadas nas políticas RLS.
+- **Backend**: Supabase (Postgres + Auth). Tabelas com prefixo `compras_`: `familias`, `usuarios`, `categorias`, `itens`, `mercados`, `ocasioes`, `lista`, `compras`, `compra_itens`. Funções `compras_autorizado()`, `compras_admin()`, `compras_superadmin()` e `compras_familia()` (security definer) usadas nas políticas RLS.
 - **Hospedagem**: GitHub Pages servindo a branch `main`, pasta raiz.
 
 ## Passos de implantação
