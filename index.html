@@ -37,13 +37,16 @@
 .cores button i{width:34px;height:34px;border-radius:50%;border:3px solid var(--paper);box-shadow:0 0 0 1px var(--line)}
 .cores button[aria-pressed=true]{border:2px solid var(--green);font-weight:700}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;-webkit-tap-highlight-color:transparent;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+/* Só #rolagem rola; o menu fica fora dela, no fim da coluna. Com position:fixed o iPhone às vezes soltava o menu no meio da tela */
+html{height:100%;overflow:hidden}
+body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;margin:0;-webkit-tap-highlight-color:transparent;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+#rolagem{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 header{background:var(--green);color:var(--green-ink);padding:calc(18px + env(safe-area-inset-top)) max(5vw,16px,env(safe-area-inset-right)) 22px max(5vw,16px,env(safe-area-inset-left))}
 header .row{max-width:720px;margin:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 h1{font-size:28px;line-height:1.05;margin:0;font-weight:800;flex:1}
 h2{font-size:20px;margin:0 0 12px}
 h3{font-size:13px;margin:18px 0 6px;color:var(--mute);font-weight:600}
-main{max-width:720px;margin:auto;padding:16px max(4vw,12px) calc(110px + env(safe-area-inset-bottom))}
+main{max-width:720px;margin:auto;padding:16px max(4vw,12px) calc(40px + env(safe-area-inset-bottom))}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
 button,input,select{font:inherit;font-size:16px}
 input,select{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)}
@@ -59,7 +62,7 @@ button:disabled{opacity:.5;cursor:default}
 label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
 .hint{font-size:14px;color:var(--mute);margin:6px 0 0}
 .err{color:var(--red);font-size:14px;min-height:1em;margin:6px 0 0}
-nav{position:fixed;inset:auto 0 0 0;background:var(--paper);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+nav{flex:none;background:var(--paper);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;max-width:160px;border:0;border-radius:0;background:none;min-height:58px;color:var(--mute);font-size:15px;padding:8px 4px}
 .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}.tabs button{flex:1;min-width:0;font-size:15px;padding:8px 6px}
 .tabs button[aria-selected=true]{background:var(--green);color:var(--green-ink);border-color:var(--green)}
@@ -89,8 +92,10 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 <script>/* aplica a paleta salva antes de desenhar a tela */try{const d=document.documentElement,p=localStorage.getItem('lc_paleta'),t=localStorage.getItem('lc_tema');if(p&&p!=='verde')d.dataset.paleta=p;if(t==='light'||t==='dark')d.dataset.theme=t;}catch{}</script>
 </head>
 <body>
+<div id="rolagem">
 <header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><select id="trocaFam" aria-label="Família em uso" hidden></select><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
 <main id="app"><div class="card">Carregando…</div></main>
+</div>
 <nav id="nav" hidden>
   <button data-tab="lista">Lista</button><button data-tab="compra">Compra</button><button data-tab="historico">Histórico</button><button data-tab="usuarios">Família</button><button data-tab="conta">Conta</button>
 </nav>
@@ -679,7 +684,7 @@ function render(){
   ({ lista:renderLista, compra:renderCompra, historico:renderHist, usuarios:renderUsuarios, conta:renderConta })[S.tab]();
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = async () => {
-  S.tab = b.dataset.tab; localSet('tab', S.tab); window.scrollTo(0,0);
+  S.tab = b.dataset.tab; localSet('tab', S.tab); $('#rolagem').scrollTop = 0;
   try { if (S.tab === 'historico') await carregarHist(); else if (S.tab === 'lista' || S.tab === 'compra') await carregarLista(); } catch(e){ falha(e); }
   render();
 });
@@ -732,6 +737,8 @@ async function checarVersao(){
 checarVersao(); setInterval(checarVersao, 5 * 60000);
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker:', e)));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checarVersao(); });
+// O iPhone empurra a página para cima ao abrir o teclado e às vezes não a devolve; volta ao lugar quando o teclado fecha
+document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input,textarea,select')) window.scrollTo(0,0); }, 100));
 // Atualiza a lista a cada 20 s para ver o que os outros adicionaram
 setInterval(async () => {
   if (document.hidden || !S.email || $('#modal').innerHTML || document.activeElement?.matches('input,textarea,select')) return;
