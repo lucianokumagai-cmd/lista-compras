@@ -7,11 +7,11 @@ App web (uma página, `index.html`) para a lista de compras compartilhada da fam
 - Itens fora da lista podem ser incluídos durante a compra; itens não comprados continuam na lista e podem ser registrados no histórico.
 - **Listas para datas especiais** (Natal, Ano Novo, Páscoa, Aniversário, Confraternização, Dia das Mães, Dia dos Pais, Festa Junina, Churrasco ou outra ocasião): na aba Lista, **+ Data especial** cria uma lista separada com o nome e a data prevista do evento. Ao iniciar a compra, escolhe-se qual lista usar; a compra aparece no histórico com o nome da ocasião. A lista da ocasião é apagada sozinha 12 meses depois do evento.
 - Histórico dos últimos 12 meses; compras mais antigas são apagadas todo dia às 03:15 (horário de Brasília) por `pg_cron`.
-- Acesso restrito aos e-mails da tabela `compras_usuarios`, cada um ligado a uma família (`compras_familias`). O isolamento é garantido no banco por RLS com `familia_id`, não só na tela.
-- Papéis: **dono do app** (`superadmin`) cria famílias e cadastra o administrador de cada uma, sem ver as listas delas; **admin** da família adiciona e remove pessoas da própria família (aba Família).
+- Acesso restrito aos e-mails da tabela `compras_usuarios`, cada um ligado a uma ou mais famílias (`compras_familias`), com uma linha e um papel por família. Quem participa de mais de uma escolhe no topo do app qual está usando; a escolha fica guardada no aparelho e vai em cada pedido no cabeçalho `x-familia`, que o banco confere (`compras_familia()`). O isolamento é garantido no banco por RLS com `familia_id`, não só na tela.
+- Papéis: **dono do app** (`superadmin`) cria famílias e cadastra o administrador de cada uma, sem ver as listas daquelas de que não participa; **admin** da família adiciona e remove pessoas da própria família (aba Família).
 - O catálogo padrão é comum a todas as famílias (só o dono do app altera); itens criados por uma família ficam só nela.
 
-Backend: Supabase (projeto "Lista de Compras", sa-east-1). Esquema em `supabase/` (`schema.sql` para banco novo; `migracao_familias.sql` e depois `migracao_datas_especiais.sql` para atualizar um banco de versões anteriores; `testes/isolamento_familias.sql` e `testes/datas_especiais.sql` testam o isolamento e as datas especiais).
+Backend: Supabase (projeto "Lista de Compras", sa-east-1). Esquema em `supabase/` (`schema.sql` para banco novo; `migracao_familias.sql`, `migracao_datas_especiais.sql` e `migracao_varias_familias.sql`, nessa ordem, para atualizar um banco de versões anteriores; `testes/` tem os testes de isolamento, datas especiais e pessoa em várias famílias).
 
 ## Instalar como app (PWA)
 
