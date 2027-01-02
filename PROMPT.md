@@ -24,14 +24,14 @@ Quero implantar, na minha própria conta, uma cópia do app **Lista de Compras d
 6. **Finalizar compra**: os itens marcados saem da lista e ficam no histórico; os **não comprados continuam na lista** para a próxima vez e, se a pessoa quiser, ficam registrados no histórico como "não comprados". Também existe "Cancelar compra".
 7. **Histórico dos últimos 12 meses**: compras por data e mercado, itens de cada uma e ranking dos mais comprados.
 8. **Limpeza automática**: compras com mais de 12 meses são apagadas todo dia por `pg_cron` (função `compras_limpar_antigas`).
-9. **Usuários e famílias**: só e-mails da tabela `compras_usuarios` acessam os dados, e cada e-mail pertence a uma família (`compras_familias`). O dono do app (`superadmin`) cria famílias e cadastra o administrador de cada uma, sem ver as listas delas. Administradores da família adicionam vários e-mails de uma vez e removem acessos pela aba Família.
+9. **Usuários e famílias**: só e-mails da tabela `compras_usuarios` acessam os dados, e cada e-mail pode participar de uma ou mais famílias (`compras_familias`), com uma linha e um papel (admin ou não) em cada uma. Quem participa de mais de uma escolhe no topo do app qual está usando (cabeçalho `x-familia`, conferido no banco por `compras_familia()`). O dono do app (`superadmin`) cria famílias e cadastra o administrador de cada uma, sem ver as listas daquelas de que não participa. Administradores da família adicionam vários e-mails de uma vez e removem acessos pela aba Família.
 10. **Login por e-mail e senha** com três abas: Entrar, Primeiro acesso (senha + repetir) e Esqueci a senha (envia link; ao voltar pelo link o app abre a tela "Criar nova senha"). A aba Conta permite alterar a senha e sair. Todo campo de senha tem botão "Ver".
 11. **Listas para datas especiais**: além da lista do dia a dia, a família cria listas para ocasiões (Natal, Ano Novo, Páscoa, Aniversário, Confraternização, Dia das Mães, Dia dos Pais, Festa Junina, Churrasco ou outra), com nome e data prevista do evento (tabela `compras_ocasioes`; `ocasiao_id` em `compras_lista` e `compras_compras`). Ao iniciar a compra escolhe-se a lista; o histórico mostra a ocasião. Ocasiões cujo evento foi há mais de 12 meses são apagadas pela limpeza automática.
 
 ## Arquitetura
 
 - **Frontend**: um único `index.html` com HTML, CSS e JavaScript puro, usando `@supabase/supabase-js@2` via CDN (jsdelivr). Sem build.
-- **Backend**: Supabase (Postgres + Auth). Tabelas com prefixo `compras_`: `familias`, `usuarios`, `categorias`, `itens`, `mercados`, `ocasioes`, `lista`, `compras`, `compra_itens`. Funções `compras_autorizado()`, `compras_admin()`, `compras_superadmin()` e `compras_familia()` (security definer) usadas nas políticas RLS.
+- **Backend**: Supabase (Postgres + Auth). Tabelas com prefixo `compras_`: `familias`, `usuarios`, `categorias`, `itens`, `mercados`, `ocasioes`, `lista`, `compras`, `compra_itens`. Funções `compras_autorizado()`, `compras_admin()`, `compras_superadmin()`, `compras_familia()` e `compras_minhas_familias()` (security definer) usadas nas políticas RLS.
 - **Hospedagem**: GitHub Pages servindo a branch `main`, pasta raiz.
 
 ## Passos de implantação
@@ -43,7 +43,7 @@ Quero implantar, na minha própria conta, uma cópia do app **Lista de Compras d
 5. Ative o GitHub Pages (Settings > Pages > Branch `main`, `/ (root)`).
 6. No painel do Supabase, em **Authentication > URL Configuration**, coloque o endereço do GitHub Pages como **Site URL**. Sem isso, os links de e-mail (confirmação e redefinição de senha) voltam para `localhost:3000`.
 7. Em **Authentication > Providers > Email**, desligue **Confirm email** (a segurança vem da tabela de autorizados + RLS) ou mantenha ligado e garanta que o passo 6 foi feito.
-8. Rode os avisos de segurança do Supabase (advisors) e confira: os avisos sobre `compras_autorizado`/`compras_admin`/`compras_superadmin`/`compras_familia` serem executáveis por usuários logados são esperados.
+8. Rode os avisos de segurança do Supabase (advisors) e confira: os avisos sobre `compras_autorizado`/`compras_admin`/`compras_superadmin`/`compras_familia`/`compras_minhas_familias` serem executáveis por usuários logados são esperados.
 
 ## Armadilhas que já aconteceram (não repita)
 

@@ -57,6 +57,7 @@ button.big{width:100%;font-size:18px;min-height:54px}
 button.lnk{border:0;background:none;color:var(--mute);padding:4px 8px;min-height:36px}
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--tag);outline-offset:2px}
+#trocaFam{order:1;flex:1 0 100%;font-weight:600}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 label{display:block;font-size:14px;color:var(--mute);margin:8px 0 4px}
 .hint{font-size:14px;color:var(--mute);margin:6px 0 0}
@@ -92,7 +93,7 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 </head>
 <body>
 <div id="rolagem">
-<header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
+<header><div class="row"><h1>Lista de Compras</h1><span id="who" class="hint" style="color:inherit;opacity:.85"></span><select id="trocaFam" aria-label="Família em uso" hidden></select><button id="sair" class="lnk" style="color:inherit" hidden>Sair</button></div></header>
 <main id="app"><div class="card">Carregando…</div></main>
 </div>
 <nav id="nav" hidden>
@@ -104,19 +105,25 @@ summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weig
 {
 const SUPABASE_URL = "https://kjmrfpnvjrzxkhmiovzs.supabase.co";
 const SUPABASE_KEY = "sb_publishable_9sDBf3GenTcHISZV2KIzLw_7FPCYFBL";
-const VERSAO = '2026-12-30a';
+const VERSAO = '2027-01-02a';
 const RECUPERACAO = /type=recovery/.test(location.hash + location.search);
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// Família em uso neste aparelho. Vai em cada pedido de dados no cabeçalho x-familia; o banco confere se a pessoa participa dela.
+let familiaAtiva = null;
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: (url, op = {}) => {
+  if (!familiaAtiva || !String(url?.url || url).startsWith(SUPABASE_URL + '/rest/')) return fetch(url, op);
+  const headers = new Headers(op.headers); headers.set('x-familia', familiaAtiva);
+  return fetch(url, { ...op, headers });
+} } });
 const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hoje = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
 const fmtData = s => s ? s.split('-').reverse().join('/') : '';
-const nomeEmail = e => (S.usuarios.find(u => u.email === e)?.nome) || (e || '').split('@')[0];
+const nomeEmail = e => (S.usuarios.find(u => u.email === e)?.nome) || (e && e === S.email && S.todosUsuarios.find(u => u.email === e && u.nome)?.nome) || (e || '').split('@')[0];
 function toast(msg){ const t = document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.append(t); setTimeout(()=>t.remove(), 2600); }
 function falha(e){ console.error(e); toast('Erro: ' + (e?.message || e)); }
 
-const S = { email:null, admin:false, superadmin:false, familia:null, familias:[], todosUsuarios:[], tab: localGet('tab') || 'lista', cats:[], itens:[], lista:[], mercados:[], usuarios:[], compra:null, carrinho:[], hist:[], busca:'', buscaCompra:'', todas:[], ocasioes:[], ocasiao: +localGet('ocasiao') || null };
+const S = { email:null, admin:false, superadmin:false, familia:null, familias:[], minhas:[], todosUsuarios:[], tab: localGet('tab') || 'lista', cats:[], itens:[], lista:[], mercados:[], usuarios:[], compra:null, carrinho:[], hist:[], busca:'', buscaCompra:'', todas:[], ocasioes:[], ocasiao: +localGet('ocasiao') || null };
 function localGet(k){ try { return localStorage.getItem('lc_'+k); } catch { return null; } }
 function localSet(k,v){ try { localStorage.setItem('lc_'+k, v); } catch {} }
 
@@ -127,7 +134,7 @@ const campoSenha = (id, rotulo, auto) => `<label for="${id}">${rotulo}</label><d
 function ligarVer(){ app.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => { const i = $('#'+b.dataset.ver); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'Ver' : 'Ocultar'; }); }
 let modoLogin = 'entrar', msgPendente = '';
 function telaLogin(msg){
-  $('#nav').hidden = true; $('#sair').hidden = true; $('#who').textContent = '';
+  $('#nav').hidden = true; $('#sair').hidden = true; $('#trocaFam').hidden = true; $('#who').textContent = '';
   const abas = [['entrar','Entrar'],['primeiro','Primeiro acesso'],['esqueci','Esqueci a senha']];
   const email = $('#em')?.value || '';
   const corpo = {
@@ -180,7 +187,7 @@ function telaNovaSenha(){
 }
 function renderConta(){
   const f = formSenha('Alterar minha senha', '', () => render());
-  app.innerHTML = `<div class="card"><h2>Minha conta</h2><p style="margin:0">${esc(nomeEmail(S.email))}</p><p class="hint" style="margin-top:2px">${esc(S.email)}${S.superadmin ? ' · dono do app' : S.admin ? ' · administrador' : ''}</p><p class="hint" style="margin-top:2px">Família: <b>${esc(S.familia?.nome)}</b></p></div>
+  app.innerHTML = `<div class="card"><h2>Minha conta</h2><p style="margin:0">${esc(nomeEmail(S.email))}</p><p class="hint" style="margin-top:2px">${esc(S.email)}${S.superadmin ? ' · dono do app' : S.admin ? ' · administrador' : ''}</p><p class="hint" style="margin-top:2px">Família em uso: <b>${esc(S.familia?.nome)}</b></p>${S.minhas.length > 1 ? '<p class="hint" style="margin-top:2px">Você participa de ' + S.minhas.length + ' famílias. Para trocar, use a caixa no topo do app.</p>' : ''}</div>
     ${cardCores()}${cardInstalar()}${f.html}<button class="big" id="sair2">Sair do app</button>`;
   f.ligar(); ligarCores(); ligarInstalar(); $('#sair2').onclick = () => sb.auth.signOut();
 }
@@ -239,17 +246,36 @@ async function carregarBase(){
   ]);
   await recarregarUsuarios();
 }
-// O banco (RLS) só devolve a família do usuário; o superadmin recebe todas as famílias e usuários
+// O banco (RLS) só devolve as pessoas da família em uso e os próprios cadastros; o superadmin recebe todas as famílias e usuários
 async function recarregarUsuarios(){
   [S.todosUsuarios, S.familias] = await Promise.all([
     q(sb.from('compras_usuarios').select('*').order('nome')),
     q(sb.from('compras_familias').select('*').order('nome')),
   ]);
-  const eu = S.todosUsuarios.find(u => u.email === S.email);
+  const meus = S.todosUsuarios.filter(u => u.email === S.email);
+  const eu = meus.find(u => u.familia_id === familiaAtiva);
+  S.minhas = S.familias.filter(f => meus.some(u => u.familia_id === f.id));
   S.familia = S.familias.find(f => f.id === eu?.familia_id) || null;
-  S.usuarios = S.todosUsuarios.filter(u => u.familia_id === eu?.familia_id);
-  S.admin = !!eu?.admin; S.superadmin = !!eu?.superadmin;
+  S.usuarios = S.todosUsuarios.filter(u => u.familia_id === familiaAtiva);
+  S.admin = !!eu?.admin; S.superadmin = meus.some(u => u.superadmin);
+  mostrarFamilia();
 }
+// Usa a última família escolhida neste aparelho, se a pessoa ainda participa dela; senão, a primeira em que entrou
+async function escolherFamilia(){
+  familiaAtiva = null;
+  const meus = await q(sb.from('compras_usuarios').select('familia_id').eq('email', S.email).order('criado_em').order('familia_id'));
+  const salva = +localGet('familia');
+  familiaAtiva = (meus.find(m => m.familia_id === salva) || meus[0])?.familia_id ?? null;
+}
+// Topo do app: nome da pessoa e, se ela participa de mais de uma família, a caixa para trocar
+function mostrarFamilia(){
+  const varias = S.minhas.length > 1, sel = $('#trocaFam');
+  $('#who').textContent = nomeEmail(S.email) + (S.familia && !varias ? ' · ' + S.familia.nome : '');
+  sel.innerHTML = varias ? S.minhas.map(f => `<option value="${f.id}" ${f.id === familiaAtiva ? 'selected' : ''}>${esc(f.nome)}</option>`).join('') : '';
+  sel.hidden = !varias;
+}
+// Recarrega a página para não sobrar na tela nada da família anterior
+$('#trocaFam').onchange = ev => { localSet('familia', ev.target.value); localSet('ocasiao', ''); location.reload(); };
 const podeEditar = it => !!it && (it.familia_id != null || S.superadmin);
 async function carregarLista(){
   [S.todas, S.ocasioes] = await Promise.all([
@@ -497,7 +523,7 @@ function renderCompra(){
       <button class="pri big" id="ini" ${compraAberta?'hidden':''}>Iniciar compra</button>
       <form id="fc" ${compraAberta?'':'hidden'}>
         <div class="grid2"><div><label for="dt">Data da compra</label><input id="dt" type="date" value="${hoje()}" required ${compraAberta?'':'disabled'}></div>
-        <div><label for="mk">Mercado</label><input id="mk" list="mks" placeholder="Nome do mercado" required ${compraAberta?'':'disabled'} value="${esc(localGet('ultimoMercado')||'')}">
+        <div><label for="mk">Mercado</label><input id="mk" list="mks" placeholder="Nome do mercado" required ${compraAberta?'':'disabled'} value="${esc(S.mercados.some(m => m.nome === localGet('ultimoMercado')) ? localGet('ultimoMercado') : '')}">
         <datalist id="mks">${S.mercados.map(m=>`<option value="${esc(m.nome)}">`).join('')}</datalist></div></div>
         ${S.ocasioes.length ? `<label for="ls">Qual lista?</label><select id="ls" ${compraAberta?'':'disabled'}><option value="">Dia a dia (${itensDe(null).length})</option>${S.ocasioes.map(o => `<option value="${o.id}" ${o.id===S.ocasiao?'selected':''}>${esc(o.nome)} · ${fmtData(o.data_evento)} (${itensDe(o.id).length})</option>`).join('')}</select>` : ''}
         <p class="err" id="ce"></p>
@@ -594,13 +620,14 @@ function renderHist(){
 const lerEmails = txt => [...new Set(txt.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
 const emailsRuins = emails => emails.filter(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
 const campoEmails = id => `<textarea id="${id}" rows="3" style="width:100%;font:inherit;font-size:16px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)" required></textarea>`;
-// Inclui e-mails numa família e avisa quais não entraram (por exemplo, já usam o app em outra família)
+// Inclui e-mails numa família. Quem já usa o app em outra família passa a participar das duas
 async function incluirUsuarios(emails, familia_id, admin){
-  await q(sb.from('compras_usuarios').upsert(emails.map(email => ({ email, admin, familia_id })), { onConflict:'email', ignoreDuplicates:true }));
+  const novos = emails.filter(e => !S.todosUsuarios.some(u => u.email === e && u.familia_id === familia_id));
+  const nome = e => S.todosUsuarios.find(u => u.email === e && u.nome)?.nome || null;
+  if (novos.length) await q(sb.from('compras_usuarios').upsert(novos.map(email => ({ email, nome: nome(email), admin, familia_id })), { onConflict:'email,familia_id', ignoreDuplicates:true }));
   await recarregarUsuarios();
-  const fora = emails.filter(e => !S.todosUsuarios.some(u => u.email === e && u.familia_id === familia_id));
-  const ok = emails.length - fora.length;
-  toast(ok + ' usuário(s) adicionado(s).' + (fora.length ? ' Não incluídos (já têm acesso em outra família): ' + fora.join(', ') : ''));
+  const ja = emails.length - novos.length;
+  toast(novos.length + ' usuário(s) adicionado(s).' + (ja ? ' ' + ja + ' já estava(m) na família.' : ''));
 }
 function renderUsuarios(){
   const famNome = S.familia?.nome || 'sua família';
@@ -608,25 +635,25 @@ function renderUsuarios(){
   app.innerHTML = `<div class="card"><h2>${esc(famNome)} <span class="badge">${S.usuarios.length}</span></h2>
     <p class="hint" style="margin-top:0">Só as pessoas desta família veem a sua lista, compras e histórico.</p>
     ${S.usuarios.map(u => `<div class="it"><span class="nm">${esc(u.nome || u.email.split('@')[0])}${u.admin?' <span class="badge">admin</span>':''}<span class="by">${esc(u.email)}</span></span>
-      ${(S.admin && u.email !== S.email && (!u.superadmin || S.superadmin)) ? `<button class="lnk" data-del="${esc(u.email)}">Remover</button>` : ''}</div>`).join('')}</div>
+      ${(S.admin && u.email !== S.email && !u.superadmin) ? `<button class="lnk" data-del="${esc(u.email)}" data-fam="${u.familia_id}">Remover</button>` : ''}</div>`).join('')}</div>
   ${S.admin ? `<div class="card"><h2>Adicionar pessoas da família</h2><form id="fu">
     <label for="ue">E-mails (um por linha ou separados por vírgula)</label>${campoEmails('ue')}
     <label class="chk" style="border:0"><input type="checkbox" id="ua"><span>Pode gerenciar usuários da família (admin)</span></label>
     <p class="err" id="uerr"></p><button class="pri" type="submit">Adicionar</button>
-    <p class="hint">Depois de adicionada, a pessoa abre o app e toca em <b>Primeiro acesso</b> com o mesmo e-mail.</p></form></div>` : '<p class="hint">Só administradores da família podem adicionar ou remover pessoas.</p>'}
+    <p class="hint">Depois de adicionada, a pessoa abre o app e toca em <b>Primeiro acesso</b> com o mesmo e-mail. Se ela já usa o app em outra família, é só entrar e escolher a família no topo.</p></form></div>` : '<p class="hint">Só administradores da família podem adicionar ou remover pessoas.</p>'}
   ${S.superadmin ? `<div class="card"><h2>Outras famílias <span class="badge">${outras.length}</span></h2>
-    <p class="hint" style="margin-top:0">Como dono do app, você cria famílias e cadastra o administrador de cada uma. Você não vê as listas nem as compras delas.</p>
+    <p class="hint" style="margin-top:0">Como dono do app, você cria famílias e cadastra o administrador de cada uma. Você só vê as listas e compras das famílias de que participa.</p>
     ${outras.map(f => { const us = S.todosUsuarios.filter(u => u.familia_id === f.id); return `<details><summary>${esc(f.nome)} (${us.length})</summary>
-      ${us.map(u => `<div class="it"><span class="nm">${esc(u.nome || u.email.split('@')[0])}${u.admin?' <span class="badge">admin</span>':''}<span class="by">${esc(u.email)}</span></span><button class="lnk" data-del="${esc(u.email)}">Remover</button></div>`).join('') || '<p class="hint">Nenhuma pessoa nesta família.</p>'}
+      ${us.map(u => `<div class="it"><span class="nm">${esc(u.nome || u.email.split('@')[0])}${u.admin?' <span class="badge">admin</span>':''}<span class="by">${esc(u.email)}</span></span>${u.superadmin ? '' : `<button class="lnk" data-del="${esc(u.email)}" data-fam="${f.id}">Remover</button>`}</div>`).join('') || '<p class="hint">Nenhuma pessoa nesta família.</p>'}
       <form data-addfam="${f.id}" style="margin-top:8px"><label for="fa${f.id}">Adicionar administradores (e-mails)</label>${campoEmails('fa'+f.id)}
-      <div class="grid2" style="margin-top:8px"><button type="button" data-delfam="${f.id}" style="color:var(--red)">Excluir família</button><button class="pri" type="submit">Adicionar</button></div></form></details>`; }).join('') || '<p class="hint">Nenhuma outra família ainda.</p>'}
+      <div class="grid2" style="margin-top:8px">${us.some(u => u.superadmin) ? '<span></span>' : `<button type="button" data-delfam="${f.id}" style="color:var(--red)">Excluir família</button>`}<button class="pri" type="submit">Adicionar</button></div></form></details>`; }).join('') || '<p class="hint">Nenhuma outra família ainda.</p>'}
   </div>
   <div class="card"><h2>Nova família</h2><form id="ff">
     <label for="fn1">Nome da família</label><input id="fn1" required maxlength="60" placeholder="Ex.: Família Silva">
     <label for="fe1">E-mail(s) do administrador da família</label>${campoEmails('fe1')}
     <p class="err" id="ferr"></p><button class="pri" type="submit">Criar família</button>
     <p class="hint">O administrador entra pelo <b>Primeiro acesso</b> e depois inclui as outras pessoas da família.</p></form></div>` : ''}`;
-  app.querySelectorAll('[data-del]').forEach(el => el.onclick = () => confirmar('Remover acesso?', el.dataset.del + ' não poderá mais ver nem alterar a lista da família.', 'Remover', async () => { await q(sb.from('compras_usuarios').delete().eq('email', el.dataset.del)); await recarregarUsuarios(); render(); }));
+  app.querySelectorAll('[data-del]').forEach(el => el.onclick = () => confirmar('Remover acesso?', el.dataset.del + ' não poderá mais ver nem alterar a lista de ' + (S.familias.find(x => x.id === +el.dataset.fam)?.nome || 'sua família') + '.', 'Remover', async () => { await q(sb.from('compras_usuarios').delete().eq('email', el.dataset.del).eq('familia_id', +el.dataset.fam)); await recarregarUsuarios(); render(); }));
   const f = $('#fu'); if (f) f.onsubmit = async ev => { ev.preventDefault();
     const emails = lerEmails($('#ue').value), ruins = emailsRuins(emails);
     if (ruins.length) { $('#uerr').textContent = 'E-mail inválido: ' + ruins.join(', '); return; }
@@ -672,8 +699,8 @@ async function iniciar(){
   if (error && semRede(error)) return telaSemRede();
   if (error || !ok) { msgPendente = 'O e-mail ' + S.email + ' não está autorizado. Peça a um administrador para incluí-lo.'; await sb.auth.signOut(); return; }
   try {
-    await carregarBase(); await carregarLista(); if (S.tab === 'historico') await carregarHist();
-    $('#who').textContent = nomeEmail(S.email) + (S.familia ? ' · ' + S.familia.nome : ''); $('#sair').hidden = false; $('#nav').hidden = false;
+    await escolherFamilia(); await carregarBase(); await carregarLista(); if (S.tab === 'historico') await carregarHist();
+    $('#sair').hidden = false; $('#nav').hidden = false;
     render();
   } catch(e){ if (semRede(e)) telaSemRede(); else falha(e); }
 }

@@ -1,7 +1,7 @@
 -- App Lista de Compras de Mercado: esquema (tabelas com prefixo compras_)
 -- Várias famílias usam o mesmo banco; cada uma só enxerga os próprios dados (RLS por familia_id).
 -- Para atualizar um banco criado com uma versão anterior, rode as migrações em ordem:
--- supabase/migracao_familias.sql e depois supabase/migracao_datas_especiais.sql.
+-- supabase/migracao_familias.sql, supabase/migracao_datas_especiais.sql e supabase/migracao_varias_familias.sql.
 
 create table if not exists public.compras_familias (
   id bigserial primary key,
@@ -10,14 +10,16 @@ create table if not exists public.compras_familias (
 );
 create unique index if not exists compras_familias_nome_uk on public.compras_familias (lower(nome));
 
+-- Uma linha por pessoa em cada família: o mesmo e-mail pode participar de várias, com papel próprio em cada uma
 -- superadmin = dono do app (cria famílias); admin = gerencia os usuários da própria família
 create table if not exists public.compras_usuarios (
-  email text primary key check (email = lower(email)),
+  email text not null check (email = lower(email)),
   nome text,
   admin boolean not null default false,
   superadmin boolean not null default false,
   familia_id bigint not null references public.compras_familias(id) on delete cascade,
-  criado_em timestamptz not null default now()
+  criado_em timestamptz not null default now(),
+  primary key (email, familia_id)
 );
 create index if not exists compras_usuarios_familia_idx on public.compras_usuarios (familia_id);
 
@@ -27,22 +29,39 @@ returns boolean language sql stable security definer set search_path = public as
                  where email = lower(coalesce(auth.jwt()->>'email','')));
 $$;
 
-create or replace function public.compras_admin()
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.compras_usuarios
-                 where email = lower(coalesce(auth.jwt()->>'email','')) and admin);
-$$;
-
 create or replace function public.compras_superadmin()
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.compras_usuarios
                  where email = lower(coalesce(auth.jwt()->>'email','')) and superadmin);
 $$;
 
-create or replace function public.compras_familia()
-returns bigint language sql stable security definer set search_path = public as $$
+-- Famílias de que a pessoa participa (pode ser mais de uma)
+create or replace function public.compras_minhas_familias()
+returns setof bigint language sql stable security definer set search_path = public as $$
   select familia_id from public.compras_usuarios
   where email = lower(coalesce(auth.jwt()->>'email',''));
+$$;
+
+-- Família em uso neste pedido: o app manda o cabeçalho x-familia com a família escolhida no aparelho.
+-- Só vale se a pessoa participa dela; senão devolve nulo (nenhum dado), nunca cai em outra família.
+-- Sem o cabeçalho, usa a família em que a pessoa entrou primeiro.
+create or replace function public.compras_familia()
+returns bigint language sql stable security definer set search_path = public as $$
+  select u.familia_id
+  from public.compras_usuarios u,
+       (select nullif(nullif(current_setting('request.headers', true), '')::json->>'x-familia', '') as pedida) h
+  where u.email = lower(coalesce(auth.jwt()->>'email',''))
+    and (h.pedida is null or u.familia_id::text = h.pedida)
+  order by u.criado_em, u.familia_id
+  limit 1;
+$$;
+
+-- Admin da família em uso (ser admin em uma família não dá poder nas outras)
+create or replace function public.compras_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.compras_usuarios
+                 where email = lower(coalesce(auth.jwt()->>'email',''))
+                   and familia_id = public.compras_familia() and admin);
 $$;
 
 alter table public.compras_usuarios alter column familia_id set default public.compras_familia();
@@ -158,17 +177,22 @@ alter table public.compras_compra_itens enable row level security;
 
 create policy compras_categorias_sel on public.compras_categorias for select to authenticated using ((select public.compras_autorizado()));
 create policy compras_familias_sel on public.compras_familias for select to authenticated
-  using (id = (select public.compras_familia()) or (select public.compras_superadmin()));
+  using (id in (select public.compras_minhas_familias()) or (select public.compras_superadmin()));
 create policy compras_familias_ins on public.compras_familias for insert to authenticated
   with check ((select public.compras_superadmin()));
 create policy compras_familias_upd on public.compras_familias for update to authenticated
   using ((id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()))
   with check ((id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()));
+-- Não apaga a família em uso nem a que guarda o cadastro do dono do app
 create policy compras_familias_del on public.compras_familias for delete to authenticated
-  using ((select public.compras_superadmin()) and id <> (select public.compras_familia()));
+  using ((select public.compras_superadmin()) and id is distinct from (select public.compras_familia())
+         and not exists (select 1 from public.compras_usuarios u where u.familia_id = compras_familias.id and u.superadmin));
 
+-- Vê as pessoas da família em uso e os próprios cadastros (para saber de quais famílias participa)
 create policy compras_usuarios_sel on public.compras_usuarios for select to authenticated
-  using (familia_id = (select public.compras_familia()) or (select public.compras_superadmin()));
+  using (familia_id = (select public.compras_familia())
+         or email = (select lower(coalesce(auth.jwt()->>'email','')))
+         or (select public.compras_superadmin()));
 create policy compras_usuarios_ins on public.compras_usuarios for insert to authenticated
   with check (((familia_id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()))
               and (not superadmin or (select public.compras_superadmin())));
@@ -177,7 +201,8 @@ create policy compras_usuarios_upd on public.compras_usuarios for update to auth
   with check (((familia_id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()))
               and (not superadmin or (select public.compras_superadmin())));
 create policy compras_usuarios_del on public.compras_usuarios for delete to authenticated
-  using ((familia_id = (select public.compras_familia()) and (select public.compras_admin()) and not superadmin) or (select public.compras_superadmin()));
+  using (((familia_id = (select public.compras_familia()) and (select public.compras_admin())) or (select public.compras_superadmin()))
+         and not superadmin);
 
 -- Itens: vê os padrão + os da família; altera só os da família (padrão, só o superadmin)
 create policy compras_itens_sel on public.compras_itens for select to authenticated
@@ -217,10 +242,12 @@ revoke execute on function public.compras_autorizado() from public, anon;
 revoke execute on function public.compras_admin() from public, anon;
 revoke execute on function public.compras_superadmin() from public, anon;
 revoke execute on function public.compras_familia() from public, anon;
+revoke execute on function public.compras_minhas_familias() from public, anon;
 grant execute on function public.compras_autorizado() to authenticated;
 grant execute on function public.compras_admin() to authenticated;
 grant execute on function public.compras_superadmin() to authenticated;
 grant execute on function public.compras_familia() to authenticated;
+grant execute on function public.compras_minhas_familias() to authenticated;
 
 -- Limpeza automática: apaga compras com mais de 12 meses e datas especiais cujo evento foi há mais de 12 meses
 create or replace function public.compras_limpar_antigas()
